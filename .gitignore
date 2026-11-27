@@ -37,3 +37,9 @@ Desktop.ini
 .idea/
 *.swp
 *~
+
+# Customizações locais do Agente (Skills e Rules)
+.agents/
+.agent/
+AGENTS.md
+GEMINI.md
