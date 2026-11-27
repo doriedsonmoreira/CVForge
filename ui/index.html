@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CVForge — AI Agent for ATS Resumes</title>
+  <link rel="stylesheet" href="/ui/style.css" />
+</head>
+<body>
+  <!-- TOP NAVIGATION BAR -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">⚡</div>
+      <div>
+        <div class="brand-title">CVForge <span class="badge-agent">AI Agent Studio</span></div>
+        <div class="brand-subtitle">Padrão Sarah Chen / Augusto Galego (STAR + XYZ + Tech Stack)</div>
+      </div>
+    </div>
+
+    <nav class="mode-tabs" aria-label="Modos do Agente">
+      <button class="mode-tab active" data-mode="master_builder" onclick="switchMode('master_builder')">
+        🧠 1. Currículo Mestre
+      </button>
+      <button class="mode-tab" data-mode="add_item" onclick="switchMode('add_item')">
+        ➕ 2. Novo Projeto / Exp
+      </button>
+      <button class="mode-tab" data-mode="job_tailor" onclick="switchMode('job_tailor')">
+        🎯 3. Adaptar p/ Vaga
+      </button>
+      <button class="mode-tab" data-mode="learn_reference" onclick="switchMode('learn_reference')">
+        📚 4. Playbook & Referências
+      </button>
+    </nav>
+
+    <div class="topbar-actions">
+      <button class="btn-config" id="btnOpenConfig" onclick="openConfigModal()">
+        <span class="status-dot" id="apiStatusDot"></span>
+        ⚙️ Configurar IA (BYOK)
+      </button>
+    </div>
+  </header>
+
+  <!-- MAIN SPLIT-SCREEN WORKSPACE -->
+  <main class="workspace">
+    <!-- LEFT PANE: AI AGENT INTERACTION & CONTROLS -->
+    <section class="left-pane">
+      <!-- MODE 1 BANNER: MASTER BUILDER -->
+      <div class="mode-panel" id="panel-master_builder">
+        <div class="panel-header">
+          <h2>🧠 Construtor do Currículo Mestre (Fonte da Verdade)</h2>
+          <p>Escolha como iniciar hoje: suba/cole seu currículo atual para o Agente auditar ou comece uma entrevista guiada 100% do zero.</p>
+        </div>
+        <div class="starter-cards">
+          <label class="starter-card" for="uploadOldCvInput">
+            <span class="card-icon">📄</span>
+            <div>
+              <strong>Importar Currículo Atual (PDF)</strong>
+              <small>O Agente extrai seus dados, aponta lacunas ATS e te entrevista</small>
+            </div>
+            <input type="file" id="uploadOldCvInput" accept=".pdf,image/*" hidden onchange="handleOldCvUpload(event)" />
+          </label>
+          <button class="starter-card" onclick="startMasterFromScratch()">
+            <span class="card-icon">🚀</span>
+            <div>
+              <strong>Entrevista 100% do Zero</strong>
+              <small>Passo a passo guiado para construir cada seção com método STAR/XYZ</small>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <!-- MODE 2 BANNER: ADD NEW PROJECT OR EXPERIENCE -->
+      <div class="mode-panel hidden" id="panel-add_item">
+        <div class="panel-header">
+          <h2>➕ Adicionar Novo Projeto ou Experiência</h2>
+          <p>Terminou um projeto ou experiência nova? Conte com suas palavras o que você fez; o Agente fará 2-3 perguntas cirúrgicas para destrinchar em bullets STAR/XYZ + Tech Stack.</p>
+        </div>
+        <div class="quick-prompt-box">
+          <button class="btn-chip" onclick="prefillChat('Acabei de finalizar um novo projeto e quero adicionar ao meu Currículo Mestre. O projeto consiste em: ')">
+            💻 "Finalizei um novo projeto técnico..."
+          </button>
+          <button class="btn-chip" onclick="prefillChat('Quero adicionar uma nova experiência profissional/freelance na empresa: ')">
+            🏢 "Quero adicionar uma experiência profissional..."
+          </button>
+        </div>
+      </div>
+
+      <!-- MODE 3 BANNER: JOB TAILORING & GAP ANALYSIS -->
+      <div class="mode-panel hidden" id="panel-job_tailor">
+        <div class="panel-header">
+          <h2>🎯 Estrategista de Vagas (Gap Analysis + Retroalimentação)</h2>
+          <p>Cole a descrição da vaga abaixo. O Agente cruza com seu Perfil Mestre, pergunta se você já usou tecnologias faltantes (salvando para sempre na memória!) e monta o CV adaptado.</p>
+        </div>
+        <div class="job-input-card">
+          <textarea id="jobDescriptionInput" rows="4" placeholder="Cole aqui a descrição completa da vaga (requisitos, responsabilidades, stack)..."></textarea>
+          <div class="job-input-footer">
+            <div class="lang-select-wrap">
+              <label for="jobLangSelect">Idioma do CV gerado:</label>
+              <select id="jobLangSelect">
+                <option value="pt-BR">🇧🇷 Português (pt-BR)</option>
+                <option value="en-US">🇺🇸 Inglês Internacional (en-US)</option>
+              </select>
+            </div>
+            <button class="btn-primary" onclick="submitJobDescription()">
+              🔍 Analisar Vaga & Adaptar Currículo
+            </button>
+          </div>
+        </div>
+
+        <!-- LIVE ATS DIAGNOSIS CARD -->
+        <div id="jobAnalysisCard" class="job-analysis-card hidden">
+          <div class="analysis-top">
+            <div>
+              <span class="analysis-label">Diagnóstico ATS da Vaga</span>
+              <h3 id="analysisJobTitle">Software Engineer</h3>
+            </div>
+            <div class="score-ring" id="analysisScoreBadge">85% Match</div>
+          </div>
+          <div class="keywords-row">
+            <div>
+              <small>✅ Matches no seu Perfil:</small>
+              <div id="matchedKeywordsList" class="tag-list"></div>
+            </div>
+            <div>
+              <small>🔍 Lacunas Investigáveis:</small>
+              <div id="gapKeywordsList" class="tag-list"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- MODE 4 BANNER: PLAYBOOK & DYNAMIC REFERENCES -->
+      <div class="mode-panel hidden" id="panel-learn_reference">
+        <div class="panel-header">
+          <h2>📚 Playbook & Referências do Agente (Meta-Learning)</h2>
+          <p>Aqui ficam as regras que o seu Agente obedece. Suba um print/PDF de um currículo que você achou excelente ou digite um novo ensinamento para o Agente aprender!</p>
+        </div>
+        <div class="starter-cards">
+          <label class="starter-card" for="uploadReferenceInput">
+            <span class="card-icon">📸</span>
+            <div>
+              <strong>Ensinar via Print ou PDF de Currículo</strong>
+              <small>O Agente analisa a imagem/PDF e extrai a fórmula para o Playbook</small>
+            </div>
+            <input type="file" id="uploadReferenceInput" accept=".pdf,image/*" hidden onchange="handleReferenceUpload(event)" />
+          </label>
+          <button class="starter-card" onclick="openGuidelinesModal()">
+            <span class="card-icon">📝</span>
+            <div>
+              <strong>Ver / Editar Regras do Playbook</strong>
+              <small>Inspecione os ensinamentos ativos e exemplos Few-Shot do Agente</small>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <!-- CHAT STREAM WITH THE AGENT -->
+      <div class="chat-container">
+        <div class="chat-toolbar">
+          <span id="chatContextLabel">💬 Conversa com o Agente Entrevistador</span>
+          <button class="btn-ghost-sm" onclick="clearCurrentChat()" title="Limpar histórico deste chat">🧹 Limpar Chat</button>
+        </div>
+
+        <div class="chat-messages" id="chatMessages"></div>
+
+        <!-- ATTACHMENT PREVIEW BAR -->
+        <div id="attachmentBar" class="attachment-bar hidden">
+          <span id="attachmentName">📎 arquivo.pdf</span>
+          <button onclick="clearPendingAttachment()">✕</button>
+        </div>
+
+        <!-- CHAT INPUT BAR -->
+        <div class="chat-input-bar">
+          <label class="btn-attach" for="chatFileAttachment" title="Anexar PDF ou Imagem de Currículo">
+            📎
+            <input type="file" id="chatFileAttachment" accept=".pdf,image/*" hidden onchange="handleChatFileSelect(event)" />
+          </label>
+          <textarea
+            id="chatInput"
+            rows="2"
+            placeholder="Responda às perguntas do Agente, cole seu currículo antigo ou conte sobre uma experiência..."
+            onkeydown="handleChatKeydown(event)"
+          ></textarea>
+          <button class="btn-send" id="btnSendChat" onclick="sendChatMessage()">
+            Enviar ➤
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT PANE: LIVE EDITABLE SARAH CHEN PREVIEW -->
+    <section class="right-pane">
+      <div class="preview-toolbar">
+        <div class="preview-switcher">
+          <button class="preview-tab active" id="tabViewMaster" onclick="switchPreviewSource('master')">
+            🏛️ Currículo Mestre (Base)
+          </button>
+          <button class="preview-tab" id="tabViewTailored" onclick="switchPreviewSource('tailored')">
+            🎯 Versão Adaptada da Vaga
+          </button>
+        </div>
+
+        <div class="preview-controls">
+          <label class="toggle-summary" title="Ativar/Desativar resumo de 2-3 linhas para recrutador humano">
+            <input type="checkbox" id="toggleSummaryCheckbox" onchange="toggleSummarySection(this.checked)" />
+            <span>Resumo Humano</span>
+          </label>
+          <button class="btn-tool" onclick="addManualItem('experiences')" title="Adicionar bloco de Experiência">+ Exp</button>
+          <button class="btn-tool" onclick="addManualItem('projects')" title="Adicionar bloco de Projeto">+ Projeto</button>
+          <button class="btn-tool" onclick="addManualItem('education')" title="Adicionar bloco de Educação">+ Edu</button>
+          <button class="btn-save-cv" id="btnSaveManual" onclick="saveManualEdits()">💾 Salvar Edições</button>
+          <button class="btn-download-pdf" id="btnDownloadPdf" onclick="exportAtsPdf()">📥 Baixar PDF (ATS)</button>
+        </div>
+      </div>
+
+      <div class="preview-hint">
+        💡 <strong>Live Preview Interativo (Padrão Sarah Chen):</strong> Clique em qualquer texto da folha abaixo para editar manualmente ou converse com o Agente à esquerda para ele reescrever automaticamente.
+      </div>
+
+      <!-- A4 PAPER SHEET -->
+      <div class="paper-scroll">
+        <div class="a4-sheet" id="cvPaperSheet">
+          <!-- Rendered dynamically by app.js -->
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL 1: BYOK AI CONFIGURATION -->
+  <div class="modal-backdrop hidden" id="configModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>⚙️ Configurar Motor de IA (BYOK — Bring Your Own Key)</h3>
+        <button class="btn-close" onclick="closeConfigModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-note">
+          <strong>Conceito de Agente:</strong> O cérebro, a memória e as regras STAR/XYZ são do <strong>CVForge</strong>. Aqui você conecta a sua chave de API para alimentar o motor de linguagem. Sua chave fica salva <strong>apenas localmente</strong> no seu computador (<code>data/config.json</code>).
+        </p>
+
+        <div class="form-group">
+          <label>Provedor de IA</label>
+          <select id="cfgProvider" onchange="onProviderChange()">
+            <option value="gemini">Google Gemini API (Recomendado — Suporta PDF e Visão nativos)</option>
+            <option value="openai">OpenAI API (GPT-4o / GPT-4o-mini)</option>
+            <option value="ollama">Ollama Local (100% Offline no seu PC)</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Modelo</label>
+          <input type="text" id="cfgModel" placeholder="gemini-2.5-flash" />
+          <small id="modelHint">Sugestões Gemini: <code>gemini-2.5-flash</code> (rápido e excelente) ou <code>gemini-2.5-pro</code> (raciocínio profundo)</small>
+        </div>
+
+        <div class="form-group" id="apiKeyGroup">
+          <label>Sua API Key</label>
+          <input type="password" id="cfgApiKey" placeholder="Cole sua chave AIzaSy... ou sk-..." />
+        </div>
+
+        <div class="form-group hidden" id="ollamaUrlGroup">
+          <label>URL do Ollama Local</label>
+          <input type="text" id="cfgBaseUrl" placeholder="http://localhost:11434" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-secondary" onclick="closeConfigModal()">Cancelar</button>
+        <button class="btn-primary" onclick="saveAiConfig()">Salvar e Conectar IA</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: PLAYBOOK & GUIDELINES INSPECTOR -->
+  <div class="modal-backdrop hidden" id="guidelinesModal">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3>📚 Playbook Cognitivo do Agente (`data/guidelines.json`)</h3>
+        <button class="btn-close" onclick="closeGuidelinesModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-note">
+          Estas são as diretrizes injetadas no <em>System Prompt</em> do seu Agente em cada conversa. Você pode adicionar novas regras manualmente abaixo ou ensinar subindo prints/PDFs de currículos de referência!
+        </p>
+        <div id="guidelinesListContainer" class="guidelines-list"></div>
+        <div class="add-rule-row">
+          <input type="text" id="newRuleInput" placeholder="Ex: Sempre destacar arquitetura de microsserviços e mensageria quando aplicável..." />
+          <button class="btn-primary" onclick="addManualRule()">+ Adicionar Regra</button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-primary" onclick="closeGuidelinesModal()">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container"></div>
+  <script src="/ui/app.js"></script>
+</body>
+</html>

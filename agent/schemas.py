@@ -1,0 +1,274 @@
+"""
+Módulo 1: Memória Estruturada e Schemas do Agente (CVForge)
+-----------------------------------------------------------
+CONCEITO DE AGENTE DE IA:
+Um agente não guarda memórias como um texto solto bagunçado. Ele usa um
+"Schema Estruturado" (a Fonte da Verdade) para armazenar:
+1. O Perfil Mestre (MasterProfile) no padrão Sarah Chen / Augusto Galego.
+2. As Diretrizes e Ensinamentos Dinâmicos (AgentGuidelines) que podem evoluir
+   quando você adiciona novos currículos de referência.
+3. O Formato de Resposta Estruturada do Agente (AgentTurnResponse), que permite
+   ao LLM conversar com você E atualizar a memória ao mesmo tempo (Tool/State Update).
+"""
+
+from __future__ import annotations
+import json
+import os
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+TAILORED_DIR = DATA_DIR / "tailored_cvs"
+MASTER_PROFILE_PATH = DATA_DIR / "master_profile.json"
+GUIDELINES_PATH = DATA_DIR / "guidelines.json"
+CONFIG_PATH = DATA_DIR / "config.json"
+CHAT_HISTORY_PATH = DATA_DIR / "chat_history.json"
+
+
+DEFAULT_MASTER_PROFILE: Dict[str, Any] = {
+    "header": {
+        "full_name": "Seu Nome Completo",
+        "target_role": "Software Engineer",
+        "email": "seu.email@exemplo.com",
+        "location": "Brasil (Remoto)",
+        "linkedin": "linkedin.com/in/seu-perfil",
+        "github": "github.com/seu-usuario",
+        "phone": "+55 (11) 99999-9999",
+    },
+    "summary": {
+        "enabled": False,
+        "text": "",
+    },
+    "experiences": [
+        {
+            "id": "exp-exemplo-1",
+            "role": "Software Engineer",
+            "company": "Empresa Exemplo (Edite ou inicie entrevista com o Agente)",
+            "period": "Jan 2024 - Presente",
+            "bullets": [
+                "Reduziu a latência de processamento de requisições em 35% ao refatorar consultas críticas no banco de dados e implementar cache com Redis, melhorando a experiência em endpoints de alto tráfego.",
+                "Automatizou o fluxo de validação e deploy contínuo utilizando GitHub Actions e Docker, eliminando etapas manuais de publicação e reduzindo falhas em produção.",
+            ],
+            "tech_stack": ["Python", "FastAPI", "PostgreSQL", "Redis", "Docker", "GitHub Actions"],
+        }
+    ],
+    "projects": [
+        {
+            "id": "proj-cvforge",
+            "name": "CVForge — AI Agent for ATS Resume Engineering",
+            "role_or_context": "Projeto Autoral / Open Source",
+            "period": "2026",
+            "bullets": [
+                "Desenvolveu um Agente de IA local com arquitetura BYOK (Gemini/OpenAI/Ollama) e memória evolutiva em JSON estruturado para construção e adaptação de currículos otimizados para ATS utilizando metodologias STAR e XYZ.",
+                "Implementou motor de análise de lacunas (Gap Analysis) e compilação automática para PDF vetorial de coluna única via Chromium Headless, reduzindo o tempo de personalização por vaga de horas para minutos.",
+            ],
+            "tech_stack": ["Python", "Google Gemini API", "JSON Schema", "HTML5/CSS3", "Chromium Headless PDF"],
+        }
+    ],
+    "education": [
+        {
+            "id": "edu-1",
+            "degree": "Bacharelado / Tecnólogo em Computação ou Área Correlata",
+            "institution": "Sua Instituição de Ensino",
+            "period": "Conclusão: 2026",
+            "details": "Destaques: Estruturas de Dados, Algoritmos, Arquitetura de Software, Banco de Dados",
+        }
+    ],
+    "language_line": "Inglês: Nível A2 (Leitura técnica de documentação e comunicação básica)",
+    "raw_notes": [],
+}
+
+
+DEFAULT_GUIDELINES: Dict[str, Any] = {
+    "active_template": "sarah_chen",
+    "core_rules": [
+        "Preferir sempre bullet points objetivos (2 a 4 por experiência/projeto) em vez de parágrafos longos.",
+        "Aplicar a fórmula XYZ do Google combinada com STAR: [Verbo de ação forte + Resultado/Objetivo atingido (X)] + [Medido por métrica, escala ou indicador honesto (Y)] + [Explicando exatamente COMO resolveu e com qual TECNOLOGIA específica (Z)].",
+        "NUNCA inventar métricas ou tecnologias falsas. Se o usuário não souber uma porcentagem exata, fazer perguntas para estimar escala real (tempo economizado, volume de dados/usuários, eliminação de trabalho manual, frequência da tarefa).",
+        "Incluir obrigatoriamente a linha 'Tech Stack:' em itálico logo abaixo dos bullets de cada Experiência e de cada Projeto, listando as tecnologias específicas ligadas àquela entrega.",
+        "Não usar seção de Skills solta redundante; as palavras-chave técnicas devem brilhar nos bullets e na linha Tech Stack de cada experiência/projeto.",
+        "Manter apenas UMA única linha direta para idioma no final do currículo (ex: 'Inglês: Nível A2 (Leitura técnica e comunicação básica)').",
+        "O Resumo Profissional (2 a 3 linhas) é opcional e focado no recrutador humano para dar contexto rápido do profissional quando a vaga pedir.",
+    ],
+    "few_shot_examples": [
+        {
+            "source": "Sarah Chen / Augusto Galego Reference",
+            "bad_bullet": "Responsável por manter a API de pagamentos e mexer no banco de dados.",
+            "good_bullet": "Reduziu a latência de processamento de pagamentos em 40% ao redesenhar o schema do banco de dados PostgreSQL e implementar cache com Redis, aumentando a conversão do checkout em 12%.",
+            "tech_stack_line": "Python, Go, PostgreSQL, Redis, Kubernetes, AWS, GraphQL",
+        },
+        {
+            "source": "Sarah Chen / Augusto Galego Reference (Sem porcentagem exata, usando escala real)",
+            "bad_bullet": "Criei um painel de monitoramento para a equipe acompanhar erros.",
+            "good_bullet": "Construiu dashboard de monitoramento em tempo real utilizando React e AWS CloudWatch, reduzindo o tempo de resposta a incidentes críticos de produção e centralizando alertas para uma equipe de 8 engenheiros.",
+            "tech_stack_line": "TypeScript, React, AWS Lambda, DynamoDB, CloudWatch",
+        },
+    ],
+    "custom_references": [],
+}
+
+
+DEFAULT_CONFIG: Dict[str, Any] = {
+    "provider": "gemini",
+    "model": "gemini-2.5-flash",
+    "api_key": "",
+    "base_url": "http://localhost:11434",
+    "language": "pt-BR",
+}
+
+
+def ensure_data_files() -> None:
+    """Garante que a pasta data/ e os arquivos JSON de memória existam."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    TAILORED_DIR.mkdir(parents=True, exist_ok=True)
+
+    if not MASTER_PROFILE_PATH.exists():
+        save_json(MASTER_PROFILE_PATH, DEFAULT_MASTER_PROFILE)
+    if not GUIDELINES_PATH.exists():
+        save_json(GUIDELINES_PATH, DEFAULT_GUIDELINES)
+    if not CONFIG_PATH.exists():
+        env_key = os.environ.get("GEMINI_API_KEY", "") or os.environ.get("GOOGLE_API_KEY", "")
+        cfg = dict(DEFAULT_CONFIG)
+        if env_key:
+            cfg["api_key"] = env_key
+        save_json(CONFIG_PATH, cfg)
+    if not CHAT_HISTORY_PATH.exists():
+        save_json(CHAT_HISTORY_PATH, {"master_chat": [], "job_chat": [], "last_job_analysis": None})
+
+
+def load_json(path: Path, default: Any = None) -> Any:
+    ensure_data_files()
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def save_json(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def get_master_profile() -> Dict[str, Any]:
+    return load_json(MASTER_PROFILE_PATH, DEFAULT_MASTER_PROFILE)
+
+
+def save_master_profile(profile: Dict[str, Any]) -> Dict[str, Any]:
+    """Valida e salva o Master Profile garantindo todos os campos esperados."""
+    normalized = normalize_cv_dict(profile)
+    save_json(MASTER_PROFILE_PATH, normalized)
+    return normalized
+
+
+def normalize_cv_dict(cv: Dict[str, Any]) -> Dict[str, Any]:
+    """Garante que o dicionário do currículo nunca quebre a interface ou o gerador de PDF."""
+    base = json.loads(json.dumps(DEFAULT_MASTER_PROFILE))
+    if not isinstance(cv, dict):
+        return base
+
+    header = cv.get("header")
+    if isinstance(header, dict):
+        for k in base["header"]:
+            if k in header and header[k] is not None:
+                base["header"][k] = str(header[k]).strip()
+
+    summary = cv.get("summary")
+    if isinstance(summary, dict):
+        base["summary"]["enabled"] = bool(summary.get("enabled", False))
+        base["summary"]["text"] = str(summary.get("text", "") or "").strip()
+
+    if isinstance(cv.get("experiences"), list):
+        exps = []
+        for idx, item in enumerate(cv["experiences"]):
+            if not isinstance(item, dict):
+                continue
+            bullets = [str(b).strip() for b in (item.get("bullets") or []) if str(b).strip()]
+            tech_stack = item.get("tech_stack") or []
+            if isinstance(tech_stack, str):
+                tech_stack = [t.strip() for t in tech_stack.split(",") if t.strip()]
+            else:
+                tech_stack = [str(t).strip() for t in tech_stack if str(t).strip()]
+            exps.append({
+                "id": str(item.get("id") or f"exp-{idx+1}"),
+                "role": str(item.get("role") or "Cargo").strip(),
+                "company": str(item.get("company") or "Empresa").strip(),
+                "period": str(item.get("period") or "").strip(),
+                "bullets": bullets,
+                "tech_stack": tech_stack,
+            })
+        base["experiences"] = exps
+
+    if isinstance(cv.get("projects"), list):
+        projs = []
+        for idx, item in enumerate(cv["projects"]):
+            if not isinstance(item, dict):
+                continue
+            bullets = [str(b).strip() for b in (item.get("bullets") or []) if str(b).strip()]
+            tech_stack = item.get("tech_stack") or []
+            if isinstance(tech_stack, str):
+                tech_stack = [t.strip() for t in tech_stack.split(",") if t.strip()]
+            else:
+                tech_stack = [str(t).strip() for t in tech_stack if str(t).strip()]
+            projs.append({
+                "id": str(item.get("id") or f"proj-{idx+1}"),
+                "name": str(item.get("name") or "Projeto").strip(),
+                "role_or_context": str(item.get("role_or_context") or "Projeto").strip(),
+                "period": str(item.get("period") or "").strip(),
+                "bullets": bullets,
+                "tech_stack": tech_stack,
+            })
+        base["projects"] = projs
+
+    if isinstance(cv.get("education"), list):
+        edus = []
+        for idx, item in enumerate(cv["education"]):
+            if not isinstance(item, dict):
+                continue
+            edus.append({
+                "id": str(item.get("id") or f"edu-{idx+1}"),
+                "degree": str(item.get("degree") or "").strip(),
+                "institution": str(item.get("institution") or "").strip(),
+                "period": str(item.get("period") or "").strip(),
+                "details": str(item.get("details") or "").strip(),
+            })
+        base["education"] = edus
+
+    if "language_line" in cv and cv["language_line"] is not None:
+        base["language_line"] = str(cv["language_line"]).strip()
+
+    if isinstance(cv.get("raw_notes"), list):
+        base["raw_notes"] = [str(n) for n in cv["raw_notes"] if str(n).strip()]
+
+    return base
+
+
+def get_guidelines() -> Dict[str, Any]:
+    return load_json(GUIDELINES_PATH, DEFAULT_GUIDELINES)
+
+
+def save_guidelines(guidelines: Dict[str, Any]) -> Dict[str, Any]:
+    save_json(GUIDELINES_PATH, guidelines)
+    return guidelines
+
+
+def get_config() -> Dict[str, Any]:
+    cfg = load_json(CONFIG_PATH, DEFAULT_CONFIG)
+    if not cfg.get("api_key"):
+        env_key = os.environ.get("GEMINI_API_KEY", "") or os.environ.get("GOOGLE_API_KEY", "")
+        if env_key:
+            cfg["api_key"] = env_key
+    return cfg
+
+
+def save_config(new_cfg: Dict[str, Any]) -> Dict[str, Any]:
+    current = get_config()
+    current.update(new_cfg)
+    save_json(CONFIG_PATH, current)
+    try:
+        if os.name == "posix" and CONFIG_PATH.exists():
+            os.chmod(CONFIG_PATH, 0o600)
+    except Exception:
+        pass
+    return current

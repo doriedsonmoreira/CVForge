@@ -1,0 +1,6 @@
+# =============================================================================
+# CVForge — Dependências
+# O núcleo do CVForge (servidor, conector multi-IA BYOK e gerador PDF 1.4) foi
+# construído 100% com a Biblioteca Padrão do Python (Python 3.9+), portanto
+# RODA DIRETO sem precisar instalar pacotes externos via pip!
+# =============================================================================

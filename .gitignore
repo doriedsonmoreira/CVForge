@@ -1,0 +1,39 @@
+# =============================================================================
+# CVForge - .gitignore (Segurança & Privacidade)
+# Impede que chaves de API (BYOK), currículos pessoais e históricos subam ao GitHub
+# =============================================================================
+
+# Dados pessoais, Memória do Agente, Histórico de Chat e API Keys locais
+data/
+!data/.gitkeep
+
+# Variáveis de ambiente e segredos
+.env
+.env.*
+*.key
+*.pem
+config.local.json
+
+# Currículos exportados ou importados localmente
+*.pdf
+*.docx
+
+# Ambientes virtuais e cache do Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Arquivos temporários de sistema operacional e IDEs
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*~
