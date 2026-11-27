@@ -110,7 +110,7 @@ DEFAULT_GUIDELINES: Dict[str, Any] = {
 
 DEFAULT_CONFIG: Dict[str, Any] = {
     "provider": "gemini",
-    "model": "gemini-2.5-flash",
+    "model": "gemini-3.5-flash",
     "api_key": "",
     "base_url": "http://localhost:11434",
     "language": "pt-BR",

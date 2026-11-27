@@ -64,6 +64,38 @@ def extract_json_from_text(text: str) -> Dict[str, Any]:
     }
 
 
+def list_available_models(config: Dict[str, Any]) -> List[Dict[str, str]]:
+    """
+    Consulta a API do provedor (ex: Google AI Studio) para listar os modelos
+    reais que a chave de API do usuário suporta usar com generateContent.
+    """
+    provider = (config.get("provider") or "gemini").lower().strip()
+    api_key = (config.get("api_key") or "").strip()
+
+    if provider == "gemini" and api_key:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}"
+        req = urllib.request.Request(url, method="GET")
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+                models_out = []
+                for m in body.get("models") or []:
+                    methods = m.get("supportedGenerationMethods") or []
+                    if "generateContent" not in methods:
+                        continue
+                    raw_name = str(m.get("name") or "").replace("models/", "")
+                    if not raw_name.startswith("gemini"):
+                        continue
+                    disp = m.get("displayName") or raw_name
+                    models_out.append({"id": raw_name, "label": f"{raw_name} ({disp})"})
+                if models_out:
+                    return models_out
+        except Exception:
+            pass
+
+    return []
+
+
 def call_llm_json(
     config: Dict[str, Any],
     system_prompt: str,
@@ -76,7 +108,7 @@ def call_llm_json(
     incompatibilidade com qualquer versão do Python (incluindo Python 3.14+).
     """
     provider = (config.get("provider") or "gemini").lower().strip()
-    model = (config.get("model") or "gemini-2.5-flash").strip()
+    model = (config.get("model") or "gemini-3.5-flash").strip()
     api_key = (config.get("api_key") or "").strip()
 
     if provider in ("gemini", "openai") and not api_key:

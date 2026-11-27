@@ -248,9 +248,21 @@
         </div>
 
         <div class="form-group">
-          <label>Modelo</label>
-          <input type="text" id="cfgModel" placeholder="gemini-2.5-flash" />
-          <small id="modelHint">Sugestões Gemini: <code>gemini-2.5-flash</code> (rápido e excelente) ou <code>gemini-2.5-pro</code> (raciocínio profundo)</small>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
+            <label style="margin-bottom:0;">Modelo</label>
+            <button type="button" class="btn-ghost-sm" onclick="detectModelsFromApi()" title="Consultar na API quais modelos sua chave suporta">
+              🔄 Detectar modelos da minha chave
+            </button>
+          </div>
+          <select id="cfgModelSelect" onchange="onModelSelectChange()"></select>
+          <input
+            type="text"
+            id="cfgModelCustom"
+            class="hidden"
+            style="margin-top:8px;"
+            placeholder="Digite o ID exato do modelo (ex: gemini-2.5-flash)..."
+          />
+          <small id="modelHint">Selecione um modelo oficial da lista ou escolha "Digitar outro modelo manualmente..."</small>
         </div>
 
         <div class="form-group" id="apiKeyGroup">

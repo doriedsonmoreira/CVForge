@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict
 
-from agent.llm_provider import LLMProviderError
+from agent.llm_provider import LLMProviderError, list_available_models
 from agent.orchestrator import get_app_state, reset_chat_history, run_agent_turn
 from agent.pdf_exporter import find_chromium_binary, generate_pdf_bytes, render_sarah_chen_html
 from agent.schemas import (
@@ -85,6 +85,10 @@ class CVForgeHandler(BaseHTTPRequestHandler):
                 return
         if clean_path == "/api/state":
             self._send_json(get_app_state())
+            return
+        if clean_path == "/api/models":
+            from agent.schemas import get_config
+            self._send_json({"models": list_available_models(get_config())})
             return
 
         self.send_error(HTTPStatus.NOT_FOUND, "Recurso não encontrado")

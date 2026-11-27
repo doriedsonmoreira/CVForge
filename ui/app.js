@@ -695,17 +695,42 @@ async function exportAtsPdf() {
   }
 }
 
+const PROVIDER_PRESET_MODELS = {
+  gemini: [
+    { id: "gemini-3.5-flash", label: "gemini-3.5-flash (Recomendado • Rápido, Multimodal e funciona no Nível Gratuito)" },
+    { id: "gemini-3.8-flash", label: "gemini-3.8-flash (Novo Padrão Flash • Alta performance p/ Agentes)" },
+    { id: "gemini-3.5-flash-lite", label: "gemini-3.5-flash-lite (Ultra Rápido • Substituto oficial da linha 2.5)" },
+    { id: "gemini-4-argon", label: "gemini-4-argon (Série Gemini 4 • Raciocínio Frontier eficiente)" },
+    { id: "gemini-4-hydrogen", label: "gemini-4-hydrogen (Série Gemini 4 • Velocidade máxima para Agentes)" },
+    { id: "gemini-4-neon", label: "gemini-4-neon (Série Gemini 4 • Inteligência Frontier rápida)" },
+    { id: "gemini-4-carbon", label: "gemini-4-carbon (Série Gemini 4 • Raciocínio profundo de Engenharia)" },
+    { id: "gemini-3.1-pro-preview", label: "gemini-3.1-pro-preview (Série Gemini 3 Pro • Raciocínio Avançado)" },
+    { id: "gemini-2.5-flash", label: "gemini-2.5-flash [Legado / Em descontinuação -> redireciona p/ 3.5]" },
+  ],
+  openai: [
+    { id: "gpt-4.1-mini", label: "gpt-4.1-mini (Recomendado • Rápido e econômico)" },
+    { id: "gpt-4.1", label: "gpt-4.1 (Modelo principal completo)" },
+    { id: "gpt-4o-mini", label: "gpt-4o-mini (Legado econômico)" },
+    { id: "gpt-4o", label: "gpt-4o (Legado completo)" },
+  ],
+  ollama: [
+    { id: "llama3.1", label: "llama3.1 (Meta Llama 3.1 Local)" },
+    { id: "qwen2.5", label: "qwen2.5 (Excelente para JSON estruturado)" },
+    { id: "mistral", label: "mistral (Rápido e leve)" },
+    { id: "deepseek-r1", label: "deepseek-r1 (Raciocínio Local)" },
+  ],
+};
+
 /* BYOK CONFIG MODAL */
 function openConfigModal() {
   const cfg = appState.config || {};
   document.getElementById("cfgProvider").value = cfg.provider || "gemini";
-  document.getElementById("cfgModel").value = cfg.model || "gemini-2.5-flash";
   document.getElementById("cfgApiKey").value = "";
   document.getElementById("cfgApiKey").placeholder = cfg.has_api_key
     ? "•••••••••••••••• (Já configurada — digite apenas se quiser trocar)"
     : "Cole sua chave AIzaSy... ou sk-...";
   document.getElementById("cfgBaseUrl").value = cfg.base_url || "http://localhost:11434";
-  onProviderChange();
+  onProviderChange(cfg.model || "gemini-3.5-flash");
   document.getElementById("configModal").classList.remove("hidden");
 }
 
@@ -713,41 +738,118 @@ function closeConfigModal() {
   document.getElementById("configModal").classList.add("hidden");
 }
 
-function onProviderChange() {
+function populateModelSelect(provider, currentModel, dynamicModels = null) {
+  const selectEl = document.getElementById("cfgModelSelect");
+  const customInput = document.getElementById("cfgModelCustom");
+  selectEl.innerHTML = "";
+
+  const list = dynamicModels && dynamicModels.length > 0
+    ? dynamicModels
+    : (PROVIDER_PRESET_MODELS[provider] || []);
+
+  let foundInList = false;
+  list.forEach((m) => {
+    const opt = document.createElement("option");
+    opt.value = m.id;
+    opt.textContent = m.label;
+    if (m.id === currentModel) {
+      opt.selected = true;
+      foundInList = true;
+    }
+    selectEl.appendChild(opt);
+  });
+
+  const customOpt = document.createElement("option");
+  customOpt.value = "__custom__";
+  customOpt.textContent = "✏️ Outro modelo (digitar manualmente)...";
+  selectEl.appendChild(customOpt);
+
+  if (currentModel && !foundInList) {
+    selectEl.value = "__custom__";
+    customInput.value = currentModel;
+    customInput.classList.remove("hidden");
+  } else {
+    if (!foundInList && list.length > 0) {
+      selectEl.value = list[0].id;
+    }
+    customInput.value = "";
+    customInput.classList.add("hidden");
+  }
+}
+
+function onModelSelectChange() {
+  const selectEl = document.getElementById("cfgModelSelect");
+  const customInput = document.getElementById("cfgModelCustom");
+  if (selectEl.value === "__custom__") {
+    customInput.classList.remove("hidden");
+    customInput.focus();
+  } else {
+    customInput.classList.add("hidden");
+  }
+}
+
+function onProviderChange(preferredModel = null) {
   const provider = document.getElementById("cfgProvider").value;
   const apiKeyGroup = document.getElementById("apiKeyGroup");
   const ollamaGroup = document.getElementById("ollamaUrlGroup");
-  const modelInput = document.getElementById("cfgModel");
   const hint = document.getElementById("modelHint");
+
+  const defaultModel =
+    preferredModel ||
+    (provider === "gemini"
+      ? "gemini-3.5-flash"
+      : provider === "openai"
+      ? "gpt-4.1-mini"
+      : "llama3.1");
+
+  populateModelSelect(provider, defaultModel);
 
   if (provider === "gemini") {
     apiKeyGroup.classList.remove("hidden");
     ollamaGroup.classList.add("hidden");
-    if (!modelInput.value || modelInput.value.startsWith("gpt") || modelInput.value.startsWith("llama")) {
-      modelInput.value = "gemini-2.5-flash";
-    }
     hint.innerHTML =
-      "Modelos recomendados: <code>gemini-2.5-flash</code> (rápido e multimodal) ou <code>gemini-2.5-pro</code>";
+      "💡 Linha 3.5/3.8 (<code>gemini-3.5-flash</code> / <code>gemini-3.8-flash</code>) e Série 4 (<code>gemini-4-argon</code>, sem '.0').";
   } else if (provider === "openai") {
     apiKeyGroup.classList.remove("hidden");
     ollamaGroup.classList.add("hidden");
-    if (!modelInput.value || modelInput.value.startsWith("gemini")) {
-      modelInput.value = "gpt-4o-mini";
-    }
-    hint.innerHTML = "Modelos recomendados: <code>gpt-4o</code> ou <code>gpt-4o-mini</code>";
+    hint.innerHTML = "Escolha um modelo oficial da OpenAI ou selecione 'Outro modelo' para digitar.";
   } else {
     apiKeyGroup.classList.add("hidden");
     ollamaGroup.classList.remove("hidden");
-    if (!modelInput.value || modelInput.value.startsWith("gemini")) {
-      modelInput.value = "llama3.1";
-    }
-    hint.innerHTML = "Certifique-se de que o Ollama está rodando localmente (ex: <code>ollama run llama3.1</code>)";
+    hint.innerHTML = "Certifique-se de que o Ollama está rodando localmente (ex: <code>ollama run llama3.1</code>).";
   }
+}
+
+async function detectModelsFromApi() {
+  showToast("🔄 Consultando modelos disponíveis na sua chave de API...");
+  try {
+    const res = await fetch("/api/models");
+    const data = await res.json();
+    if (data.models && data.models.length > 0) {
+      const provider = document.getElementById("cfgProvider").value;
+      const current = getSelectedModelValue();
+      populateModelSelect(provider, current, data.models);
+      showToast(`✅ ${data.models.length} modelos compatíveis encontrados na sua chave!`);
+    } else {
+      showToast("Salve sua API Key primeiro para detectar modelos automaticamente, ou use a lista padrão.");
+    }
+  } catch (err) {
+    showToast("Não foi possível listar modelos da API: " + err.message);
+  }
+}
+
+function getSelectedModelValue() {
+  const selectEl = document.getElementById("cfgModelSelect");
+  const customInput = document.getElementById("cfgModelCustom");
+  if (selectEl.value === "__custom__") {
+    return customInput.value.trim() || "gemini-2.5-flash";
+  }
+  return selectEl.value || "gemini-2.5-flash";
 }
 
 async function saveAiConfig() {
   const provider = document.getElementById("cfgProvider").value;
-  const model = document.getElementById("cfgModel").value.trim();
+  const model = getSelectedModelValue();
   const apiKey = document.getElementById("cfgApiKey").value.trim();
   const baseUrl = document.getElementById("cfgBaseUrl").value.trim();
 
@@ -762,7 +864,7 @@ async function saveAiConfig() {
   const data = await res.json();
   applyBackendState(data);
   closeConfigModal();
-  showToast("✅ Motor de IA configurado com sucesso!");
+  showToast(`✅ IA conectada com o modelo ${model}!`);
 }
 
 /* GUIDELINES PLAYBOOK MODAL */
