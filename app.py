@@ -77,6 +77,25 @@ class CVForgeHandler(BaseHTTPRequestHandler):
         if clean_path in ("/", "/index.html"):
             self._serve_file(UI_DIR / "index.html")
             return
+        if clean_path == "/favicon.ico":
+            png_icon = UI_DIR / "cvforge-icon.png"
+            self._serve_file(png_icon if png_icon.is_file() else (UI_DIR / "cvforge-icon.svg"))
+            return
+        if clean_path == "/manifest.json":
+            self._send_json({
+                "name": "CVForge AI Agent",
+                "short_name": "CVForge",
+                "start_url": "/",
+                "display": "standalone",
+                "background_color": "#0a0b0d",
+                "theme_color": "#0a0b0d",
+                "icons": [
+                    {"src": "/ui/cvforge-icon.png", "sizes": "256x256", "type": "image/png"},
+                    {"src": "/ui/cvforge-icon-48.png", "sizes": "48x48", "type": "image/png"},
+                    {"src": "/ui/cvforge-icon.svg", "sizes": "any", "type": "image/svg+xml"}
+                ]
+            })
+            return
         if clean_path.startswith("/ui/"):
             rel = clean_path[len("/ui/") :]
             target = (UI_DIR / rel).resolve()
@@ -149,7 +168,7 @@ class CVForgeHandler(BaseHTTPRequestHandler):
                 pdf_bytes = generate_pdf_bytes(cv_obj, lang=lang)
                 self.send_response(200)
                 self.send_header("Content-Type", "application/pdf")
-                self.send_header("Content-Disposition", 'attachment; filename="Curriculo_ATS.pdf"')
+                self.send_header("Content-Disposition", 'attachment; filename="Curriculo.pdf"')
                 self.send_header("Content-Length", str(len(pdf_bytes)))
                 self.end_headers()
                 self.wfile.write(pdf_bytes)
@@ -197,7 +216,14 @@ def launch_desktop_window(url: str) -> None:
     if chromium_exe:
         try:
             proc = subprocess.Popen(
-                [chromium_exe, f"--app={url}", "--new-window", "--window-size=1440,900"],
+                [
+                    chromium_exe,
+                    f"--app={url}",
+                    "--class=CVForge",
+                    "--user-data-dir=" + str(ROOT_DIR / "data" / "chrome_profile"),
+                    "--new-window",
+                    "--window-size=1440,900",
+                ],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )

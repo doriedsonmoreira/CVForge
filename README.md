@@ -1,6 +1,6 @@
 # ⚡ CVForge — AI Agent Studio para Currículos ATS
 
-Ferramenta e Agente de IA local multi-plataforma (**Linux, Windows e macOS**) com arquitetura **BYOK — Bring Your Own Key** para construção de um **Currículo Mestre** forte e adaptação inteligente para vagas específicas seguindo o padrão de referência **Sarah Chen / Augusto Galego** (Metodologias **STAR + XYZ + Tech Stack vinculada**).
+Ferramenta e Agente de IA local multi-plataforma (**Linux, Windows e macOS**) com arquitetura **BYOK — Bring Your Own Key** para construção de um **Currículo Mestre** forte e adaptação inteligente para vagas específicas seguindo a metodologia **STAR + XYZ + Tech Stack vinculada por experiência** (recomendada por **Augusto Galego**).
 
 ---
 

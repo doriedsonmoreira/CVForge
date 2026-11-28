@@ -4,7 +4,7 @@ Módulo 1: Memória Estruturada e Schemas do Agente (CVForge)
 CONCEITO DE AGENTE DE IA:
 Um agente não guarda memórias como um texto solto bagunçado. Ele usa um
 "Schema Estruturado" (a Fonte da Verdade) para armazenar:
-1. O Perfil Mestre (MasterProfile) no padrão Sarah Chen / Augusto Galego.
+1. O Perfil Mestre (MasterProfile) estruturado com STAR + XYZ + Tech Stack (recomendado por Augusto Galego).
 2. As Diretrizes e Ensinamentos Dinâmicos (AgentGuidelines) que podem evoluir
    quando você adiciona novos currículos de referência.
 3. O Formato de Resposta Estruturada do Agente (AgentTurnResponse), que permite
@@ -34,6 +34,8 @@ DEFAULT_MASTER_PROFILE: Dict[str, Any] = {
         "linkedin": "linkedin.com/in/seu-perfil",
         "github": "github.com/seu-usuario",
         "phone": "+55 (11) 99999-9999",
+        "contact_line_1": "Email: seu.email@exemplo.com | Brasil (Remoto) | Contato: +55 (11) 99999-9999",
+        "contact_line_2": "LinkedIn: linkedin.com/in/seu-perfil | GitHub: github.com/seu-usuario",
     },
     "summary": {
         "enabled": False,
@@ -68,21 +70,23 @@ DEFAULT_MASTER_PROFILE: Dict[str, Any] = {
     "education": [
         {
             "id": "edu-1",
-            "degree": "Bacharelado / Tecnólogo em Computação ou Área Correlata",
-            "institution": "Sua Instituição de Ensino",
-            "period": "Conclusão: 2026",
-            "details": "Destaques: Estruturas de Dados, Algoritmos, Arquitetura de Software, Banco de Dados",
+            "degree": "Bacharelado em Engenharia de Software",
+            "institution": "Universidade Federal do Ceará (UFC)",
+            "period": "Julho 2028",
+            "details": "Disciplinas Relevantes: Estruturas de Dados, Algoritmos, Arquitetura de Software, Banco de Dados",
         }
     ],
-    "language_line": "Inglês: Nível A2 (Leitura técnica de documentação e comunicação básica)",
+    "language_line": "Inglês: Nível A2",
+    "section_order": ["summary", "experiences", "projects", "education"],
     "raw_notes": [],
 }
 
 
 DEFAULT_GUIDELINES: Dict[str, Any] = {
-    "active_template": "sarah_chen",
+    "active_template": "ats_star_xyz",
     "core_rules": [
-        "Preferir sempre bullet points objetivos (2 a 4 por experiência/projeto) em vez de parágrafos longos.",
+        "LIMITE ESTRITO DE 1 PÁGINA (ONE-PAGE RESUME): O currículo NUNCA pode passar de 1 única folha A4. Selecione apenas as experiências e projetos de maior impacto (com 2 a 3 bullets concisos de até 2 linhas cada) para caber perfeitamente em uma página.",
+        "Preferir sempre bullet points objetivos (2 a 3 por experiência/projeto) em vez de parágrafos longos.",
         "Aplicar a fórmula XYZ do Google combinada com STAR: [Verbo de ação forte + Resultado/Objetivo atingido (X)] + [Medido por métrica, escala ou indicador honesto (Y)] + [Explicando exatamente COMO resolveu e com qual TECNOLOGIA específica (Z)].",
         "NUNCA inventar métricas ou tecnologias falsas. Se o usuário não souber uma porcentagem exata, fazer perguntas para estimar escala real (tempo economizado, volume de dados/usuários, eliminação de trabalho manual, frequência da tarefa).",
         "Incluir obrigatoriamente a linha 'Tech Stack:' em itálico logo abaixo dos bullets de cada Experiência e de cada Projeto, listando as tecnologias específicas ligadas àquela entrega.",
@@ -92,13 +96,13 @@ DEFAULT_GUIDELINES: Dict[str, Any] = {
     ],
     "few_shot_examples": [
         {
-            "source": "Sarah Chen / Augusto Galego Reference",
+            "source": "Metodologia STAR + XYZ + Tech Stack (Augusto Galego)",
             "bad_bullet": "Responsável por manter a API de pagamentos e mexer no banco de dados.",
             "good_bullet": "Reduziu a latência de processamento de pagamentos em 40% ao redesenhar o schema do banco de dados PostgreSQL e implementar cache com Redis, aumentando a conversão do checkout em 12%.",
             "tech_stack_line": "Python, Go, PostgreSQL, Redis, Kubernetes, AWS, GraphQL",
         },
         {
-            "source": "Sarah Chen / Augusto Galego Reference (Sem porcentagem exata, usando escala real)",
+            "source": "Metodologia STAR + XYZ + Tech Stack (Sem porcentagem exata, usando escala real)",
             "bad_bullet": "Criei um painel de monitoramento para a equipe acompanhar erros.",
             "good_bullet": "Construiu dashboard de monitoramento em tempo real utilizando React e AWS CloudWatch, reduzindo o tempo de resposta a incidentes críticos de produção e centralizando alertas para uma equipe de 8 engenheiros.",
             "tech_stack_line": "TypeScript, React, AWS Lambda, DynamoDB, CloudWatch",
@@ -170,9 +174,27 @@ def normalize_cv_dict(cv: Dict[str, Any]) -> Dict[str, Any]:
 
     header = cv.get("header")
     if isinstance(header, dict):
-        for k in base["header"]:
-            if k in header and header[k] is not None:
-                base["header"][k] = str(header[k]).strip()
+        for k, v in header.items():
+            if v is not None:
+                base["header"][k] = str(v).strip()
+
+        # Se contact_line_1 / contact_line_2 não vieram preenchidas, monta no padrão compacto de 2 linhas (Email | Cidade | Tel na linha 1; LinkedIn | GitHub na linha 2)
+        if not header.get("contact_line_1"):
+            p1 = []
+            if base["header"].get("email"):
+                p1.append(f"Email: {base['header']['email']}")
+            if base["header"].get("location"):
+                p1.append(base["header"]["location"])
+            if base["header"].get("phone"):
+                p1.append(f"Contato: {base['header']['phone']}")
+            base["header"]["contact_line_1"] = " | ".join(p1)
+        if not header.get("contact_line_2"):
+            p2 = []
+            if base["header"].get("linkedin"):
+                p2.append(f"LinkedIn: {base['header']['linkedin']}")
+            if base["header"].get("github"):
+                p2.append(f"GitHub: {base['header']['github']}")
+            base["header"]["contact_line_2"] = " | ".join(p2)
 
     summary = cv.get("summary")
     if isinstance(summary, dict):
@@ -238,8 +260,30 @@ def normalize_cv_dict(cv: Dict[str, Any]) -> Dict[str, Any]:
     if "language_line" in cv and cv["language_line"] is not None:
         base["language_line"] = str(cv["language_line"]).strip()
 
+    valid_sections = ["summary", "experiences", "projects", "education"]
+    raw_order = cv.get("section_order")
+    if isinstance(raw_order, list):
+        ordered = [s for s in raw_order if s in valid_sections]
+        for s in valid_sections:
+            if s not in ordered:
+                ordered.append(s)
+        base["section_order"] = ordered
+
     if isinstance(cv.get("raw_notes"), list):
         base["raw_notes"] = [str(n) for n in cv["raw_notes"] if str(n).strip()]
+        for note in base["raw_notes"]:
+            if note.startswith("__LAYOUT_META__:"):
+                try:
+                    meta = json.loads(note[len("__LAYOUT_META__:") :])
+                    if isinstance(meta, dict):
+                        if meta.get("contact_line_1"):
+                            base["header"]["contact_line_1"] = str(meta["contact_line_1"]).strip()
+                        if meta.get("contact_line_2"):
+                            base["header"]["contact_line_2"] = str(meta["contact_line_2"]).strip()
+                        if isinstance(meta.get("section_order"), list):
+                            base["section_order"] = [s for s in meta["section_order"] if s in valid_sections]
+                except Exception:
+                    pass
 
     return base
 

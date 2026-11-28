@@ -7,7 +7,7 @@ uma arquitetura em cascata de 3 motores vetoriais:
 1. Motor 1 (PangoCairo Nativo - Linux): Se `cairo` e `gi` (PangoCairo) estiverem
    disponíveis no sistema, gera o PDF vetorial A4 em ~15ms.
 2. Motor 2 (Chromium / Edge / Chrome / Brave Headless - Windows, macOS e Linux):
-   Converte o HTML/CSS tipográfico da Sarah Chen diretamente em PDF vetorial.
+   Converte o HTML/CSS tipográfico ATS (STAR + XYZ + Tech Stack) diretamente em PDF vetorial.
 3. Motor 3 (Pure-Python Standard Library PDF 1.4 - Universal): Gerador PDF
    escrito 100% em Python puro (usando as fontes nativas PDF Helvetica,
    Helvetica-Bold e Helvetica-Oblique com suporte a acentuação em Português),
@@ -45,7 +45,7 @@ def esc(val: Any) -> str:
 
 
 def render_sarah_chen_html(cv: Dict[str, Any], lang: str = "pt-BR") -> str:
-    """Gera o documento HTML autossuficiente no padrão Sarah Chen (Augusto Galego)."""
+    """Gera o documento HTML autossuficiente no padrão ATS (STAR + XYZ + Tech Stack recomendado por Augusto Galego)."""
     header = cv.get("header") or {}
     summary = cv.get("summary") or {}
     experiences: List[Dict[str, Any]] = cv.get("experiences") or []
@@ -53,27 +53,32 @@ def render_sarah_chen_html(cv: Dict[str, Any], lang: str = "pt-BR") -> str:
     education: List[Dict[str, Any]] = cv.get("education") or []
     language_line = str(cv.get("language_line") or "").strip()
 
-    is_en = lang.lower().startswith("en")
-    lbl_summary = "SUMMARY" if is_en else "RESUMO PROFISSIONAL"
-    lbl_exp = "EXPERIENCE"
-    lbl_proj = "PROJECTS"
-    lbl_edu = "EDUCATION"
+    lbl_summary = "RESUMO PROFISSIONAL"
+    lbl_exp = "EXPERIÊNCIA"
+    lbl_proj = "PROJETOS"
+    lbl_edu = "EDUCAÇÃO"
 
-    contact_line_1_parts = []
-    if header.get("email"):
-        contact_line_1_parts.append(f"Email: {esc(header['email'])}")
-    if header.get("location"):
-        contact_line_1_parts.append(esc(header["location"]))
-    contact_line_1 = " | ".join(contact_line_1_parts)
+    if header.get("contact_line_1"):
+        contact_line_1 = esc(header["contact_line_1"])
+    else:
+        contact_line_1_parts = []
+        if header.get("email"):
+            contact_line_1_parts.append(f"Email: {esc(header['email'])}")
+        if header.get("location"):
+            contact_line_1_parts.append(esc(header["location"]))
+        contact_line_1 = " | ".join(contact_line_1_parts)
 
-    contact_line_2_parts = []
-    if header.get("linkedin"):
-        contact_line_2_parts.append(f"LinkedIn: {esc(header['linkedin'])}")
-    if header.get("github"):
-        contact_line_2_parts.append(f"GitHub: {esc(header['github'])}")
-    if header.get("phone"):
-        contact_line_2_parts.append(f"Phone: {esc(header['phone'])}")
-    contact_line_2 = " | ".join(contact_line_2_parts)
+    if header.get("contact_line_2"):
+        contact_line_2 = esc(header["contact_line_2"])
+    else:
+        contact_line_2_parts = []
+        if header.get("linkedin"):
+            contact_line_2_parts.append(f"LinkedIn: {esc(header['linkedin'])}")
+        if header.get("github"):
+            contact_line_2_parts.append(f"GitHub: {esc(header['github'])}")
+        if header.get("phone"):
+            contact_line_2_parts.append(f"Contato: {esc(header['phone'])}")
+        contact_line_2 = " | ".join(contact_line_2_parts)
 
     summary_html = ""
     if summary.get("enabled") and str(summary.get("text") or "").strip():
@@ -156,6 +161,23 @@ def render_sarah_chen_html(cv: Dict[str, Any], lang: str = "pt-BR") -> str:
         else ""
     )
 
+    edu_section_html = f"""
+    <section class="cv-section">
+      <h2 class="section-title">{lbl_edu}</h2>
+      {edu_items_html}
+      {lang_html}
+    </section>
+    """
+
+    sections_map = {
+        "summary": summary_html,
+        "experiences": exp_section_html,
+        "projects": proj_section_html,
+        "education": edu_section_html,
+    }
+    section_order = cv.get("section_order") or ["summary", "experiences", "projects", "education"]
+    ordered_sections_html = "".join(sections_map.get(k, "") for k in section_order)
+
     return f"""<!DOCTYPE html>
 <html lang="{esc(lang)}">
 <head>
@@ -199,14 +221,7 @@ def render_sarah_chen_html(cv: Dict[str, Any], lang: str = "pt-BR") -> str:
       <div class="header-contact">{contact_line_1}</div>
       <div class="header-contact">{contact_line_2}</div>
     </header>
-    {summary_html}
-    {exp_section_html}
-    {proj_section_html}
-    <section class="cv-section">
-      <h2 class="section-title">{lbl_edu}</h2>
-      {edu_items_html}
-      {lang_html}
-    </section>
+    {ordered_sections_html}
   </div>
 </body>
 </html>"""
@@ -301,11 +316,34 @@ def _generate_pdf_headless_browser(browser_bin: str, cv: Dict[str, Any], lang: s
 
 
 def _generate_pdf_pangocairo(cv: Dict[str, Any], lang: str = "pt-BR") -> bytes:
+    """
+    Renderiza o currículo em PangoCairo com motor Auto-Fit de Página Única:
+    Testa a escala padrão (1.0) e, caso o conteúdo ultrapasse 1 folha A4,
+    reduz proporcionalmente fontes, margens e espaçamentos até caber 100%
+    em 1 única página A4 sem nunca quebrar para uma segunda folha.
+    """
+    for scale in (1.0, 0.94, 0.88, 0.82, 0.76, 0.70, 0.64):
+        pdf_bytes, fits = _try_render_pangocairo_single_page(cv, lang, scale, dry_run=(scale > 0.64))
+        if fits:
+            if scale > 0.64:
+                final_bytes, _ = _try_render_pangocairo_single_page(cv, lang, scale, dry_run=False)
+                return final_bytes
+            return pdf_bytes
+    final_bytes, _ = _try_render_pangocairo_single_page(cv, lang, 0.64, dry_run=False)
+    return final_bytes
+
+
+def _try_render_pangocairo_single_page(
+    cv: Dict[str, Any],
+    lang: str,
+    scale: float,
+    dry_run: bool = False,
+) -> Tuple[bytes, bool]:
     PAGE_W = 595.28
     PAGE_H = 841.89
-    MARGIN_X = 42.0
-    MARGIN_TOP = 38.0
-    MARGIN_BOTTOM = 38.0
+    MARGIN_X = max(28.0, 42.0 * scale)
+    MARGIN_TOP = max(22.0, 36.0 * scale)
+    MARGIN_BOTTOM = max(22.0, 34.0 * scale)
     CONTENT_W = PAGE_W - (2 * MARGIN_X)
 
     buf = io.BytesIO()
@@ -313,11 +351,8 @@ def _generate_pdf_pangocairo(cv: Dict[str, Any], lang: str = "pt-BR") -> bytes:
     ctx = cairo.Context(surface)
     y = MARGIN_TOP
 
-    def check_page_break(needed_height: float) -> None:
-        nonlocal y
-        if y + needed_height > PAGE_H - MARGIN_BOTTOM:
-            ctx.show_page()
-            y = MARGIN_TOP
+    def fs(base_pt: float) -> str:
+        return f"{base_pt * scale:.2f}"
 
     def draw_markup(
         markup: str,
@@ -325,7 +360,7 @@ def _generate_pdf_pangocairo(cv: Dict[str, Any], lang: str = "pt-BR") -> bytes:
         width: float = CONTENT_W,
         x_offset: float = 0.0,
         align: Any = Pango.Alignment.LEFT,
-        line_spacing: float = 1.18,
+        line_spacing: float = 1.15,
         color: Tuple[float, float, float] = (0.07, 0.07, 0.07),
     ) -> float:
         layout = PangoCairo.create_layout(ctx)
@@ -334,53 +369,58 @@ def _generate_pdf_pangocairo(cv: Dict[str, Any], lang: str = "pt-BR") -> bytes:
         layout.set_wrap(Pango.WrapMode.WORD_CHAR)
         layout.set_alignment(align)
         if hasattr(layout, "set_line_spacing"):
-            layout.set_line_spacing(line_spacing)
+            layout.set_line_spacing(max(1.02, line_spacing * (0.92 + 0.08 * scale)))
         layout.set_markup(markup, -1)
 
         _, logical_rect = layout.get_pixel_extents()
         h = float(logical_rect.height)
-        check_page_break(h)
 
-        ctx.save()
-        ctx.set_source_rgb(*color)
-        ctx.move_to(MARGIN_X + x_offset, y)
-        PangoCairo.show_layout(ctx, layout)
-        ctx.restore()
+        if not dry_run:
+            ctx.save()
+            ctx.set_source_rgb(*color)
+            ctx.move_to(MARGIN_X + x_offset, y)
+            PangoCairo.show_layout(ctx, layout)
+            ctx.restore()
         return h
 
     def draw_section_header(title: str) -> None:
         nonlocal y
-        y += 8.0
-        check_page_break(28.0)
-        h = draw_markup(f"<b>{esc(title.upper())}</b>", font_desc="Sans Bold 10.5", color=(0.0, 0.0, 0.0))
-        y += h + 2.0
-        ctx.save()
-        ctx.set_source_rgb(0.1, 0.1, 0.1)
-        ctx.set_line_width(1.1)
-        ctx.move_to(MARGIN_X, y)
-        ctx.line_to(PAGE_W - MARGIN_X, y)
-        ctx.stroke()
-        ctx.restore()
-        y += 6.0
+        y += 7.5 * scale
+        h = draw_markup(f"<b>{esc(title.upper())}</b>", font_desc=f"Sans Bold {fs(10.5)}", color=(0.0, 0.0, 0.0))
+        y += h + (2.0 * scale)
+        if not dry_run:
+            ctx.save()
+            ctx.set_source_rgb(0.1, 0.1, 0.1)
+            ctx.set_line_width(1.1)
+            ctx.move_to(MARGIN_X, y)
+            ctx.line_to(PAGE_W - MARGIN_X, y)
+            ctx.stroke()
+            ctx.restore()
+        y += 5.5 * scale
 
     def draw_entry_row(left_title: str, right_period: str) -> None:
         nonlocal y
-        check_page_break(18.0)
         layout_right = PangoCairo.create_layout(ctx)
-        layout_right.set_font_description(Pango.FontDescription("Sans Italic 9.5"))
+        layout_right.set_font_description(Pango.FontDescription(f"Sans Italic {fs(9.5)}"))
         layout_right.set_markup(f"<i>{esc(right_period)}</i>", -1)
         _, r_rect = layout_right.get_pixel_extents()
         r_w = float(r_rect.width)
 
-        ctx.save()
-        ctx.set_source_rgb(0.15, 0.15, 0.15)
-        ctx.move_to(PAGE_W - MARGIN_X - r_w, y)
-        PangoCairo.show_layout(ctx, layout_right)
-        ctx.restore()
+        if not dry_run:
+            ctx.save()
+            ctx.set_source_rgb(0.15, 0.15, 0.15)
+            ctx.move_to(PAGE_W - MARGIN_X - r_w, y)
+            PangoCairo.show_layout(ctx, layout_right)
+            ctx.restore()
 
         left_w = max(150.0, CONTENT_W - r_w - 12.0)
-        h_left = draw_markup(f"<b>{esc(left_title)}</b>", font_desc="Sans Bold 10", width=left_w, color=(0.0, 0.0, 0.0))
-        y += max(h_left, float(r_rect.height)) + 2.5
+        h_left = draw_markup(
+            f"<b>{esc(left_title)}</b>",
+            font_desc=f"Sans Bold {fs(10.0)}",
+            width=left_w,
+            color=(0.0, 0.0, 0.0),
+        )
+        y += max(h_left, float(r_rect.height)) + (2.2 * scale)
 
     header = cv.get("header") or {}
     summary = cv.get("summary") or {}
@@ -389,91 +429,100 @@ def _generate_pdf_pangocairo(cv: Dict[str, Any], lang: str = "pt-BR") -> bytes:
     education: List[Dict[str, Any]] = cv.get("education") or []
     language_line = str(cv.get("language_line") or "").strip()
 
-    is_en = lang.lower().startswith("en")
-    lbl_summary = "SUMMARY" if is_en else "RESUMO PROFISSIONAL"
+    lbl_summary = "RESUMO PROFISSIONAL"
 
     full_name = header.get("full_name") or "Seu Nome"
-    y += draw_markup(f"<b>{esc(full_name)}</b>", font_desc="Sans Bold 20", color=(0.0, 0.0, 0.0)) + 2.0
+    y += draw_markup(f"<b>{esc(full_name)}</b>", font_desc=f"Sans Bold {fs(20.0)}", color=(0.0, 0.0, 0.0)) + (1.8 * scale)
 
     if header.get("target_role"):
-        y += draw_markup(f"<b>{esc(header['target_role'])}</b>", font_desc="Sans Bold 10", color=(0.15, 0.15, 0.15)) + 2.5
+        y += draw_markup(f"<b>{esc(header['target_role'])}</b>", font_desc=f"Sans Bold {fs(10.0)}", color=(0.15, 0.15, 0.15)) + (2.2 * scale)
 
-    c1 = []
-    if header.get("email"):
-        c1.append(f"Email: {header['email']}")
-    if header.get("location"):
-        c1.append(str(header["location"]))
-    if c1:
-        y += draw_markup(esc(" | ".join(c1)), font_desc="Sans 9.2", color=(0.12, 0.12, 0.12)) + 1.5
+    line1_str = str(header.get("contact_line_1") or "").strip()
+    if not line1_str:
+        c1 = []
+        if header.get("email"):
+            c1.append(f"Email: {header['email']}")
+        if header.get("location"):
+            c1.append(str(header["location"]))
+        line1_str = " | ".join(c1)
+    if line1_str:
+        y += draw_markup(esc(line1_str), font_desc=f"Sans {fs(9.2)}", color=(0.12, 0.12, 0.12)) + (1.4 * scale)
 
-    c2 = []
-    if header.get("linkedin"):
-        c2.append(f"LinkedIn: {header['linkedin']}")
-    if header.get("github"):
-        c2.append(f"GitHub: {header['github']}")
-    if header.get("phone"):
-        c2.append(f"Phone: {header['phone']}")
-    if c2:
-        y += draw_markup(esc(" | ".join(c2)), font_desc="Sans 9.2", color=(0.12, 0.12, 0.12)) + 3.0
+    line2_str = str(header.get("contact_line_2") or "").strip()
+    if not line2_str:
+        c2 = []
+        if header.get("linkedin"):
+            c2.append(f"LinkedIn: {header['linkedin']}")
+        if header.get("github"):
+            c2.append(f"GitHub: {header['github']}")
+        if header.get("phone"):
+            c2.append(f"Contato: {header['phone']}")
+        line2_str = " | ".join(c2)
+    if line2_str:
+        y += draw_markup(esc(line2_str), font_desc=f"Sans {fs(9.2)}", color=(0.12, 0.12, 0.12)) + (2.5 * scale)
 
-    if summary.get("enabled") and str(summary.get("text") or "").strip():
-        draw_section_header(lbl_summary)
-        y += draw_markup(esc(summary.get("text")), font_desc="Sans 9.5") + 4.0
+    section_order = cv.get("section_order") or ["summary", "experiences", "projects", "education"]
 
-    if experiences:
-        draw_section_header("EXPERIENCE")
-        for exp in experiences:
-            role_company = str(exp.get("role") or "").strip()
-            if exp.get("company"):
-                role_company += f" - {exp['company']}"
-            draw_entry_row(role_company, str(exp.get("period") or ""))
-            for b in exp.get("bullets") or []:
-                b_str = str(b).strip()
-                if not b_str:
-                    continue
-                draw_markup("•", font_desc="Sans Bold 9.5", width=12.0, x_offset=2.0)
-                y += draw_markup(esc(b_str), font_desc="Sans 9.5", width=CONTENT_W - 14.0, x_offset=14.0) + 2.5
-            techs = [str(t).strip() for t in (exp.get("tech_stack") or []) if str(t).strip()]
-            if techs:
-                y += draw_markup(f"<i>Tech Stack: {esc(', '.join(techs))}</i>", font_desc="Sans Italic 9.2") + 2.0
-            y += 5.5
+    for sec_key in section_order:
+        if sec_key == "summary" and summary.get("enabled") and str(summary.get("text") or "").strip():
+            draw_section_header(lbl_summary)
+            y += draw_markup(esc(summary.get("text")), font_desc=f"Sans {fs(9.5)}") + (3.5 * scale)
 
-    if projects:
-        draw_section_header("PROJECTS")
-        for proj in projects:
-            name_ctx = str(proj.get("name") or "").strip()
-            if proj.get("role_or_context"):
-                name_ctx += f" - {proj['role_or_context']}"
-            draw_entry_row(name_ctx, str(proj.get("period") or ""))
-            for b in proj.get("bullets") or []:
-                b_str = str(b).strip()
-                if not b_str:
-                    continue
-                draw_markup("•", font_desc="Sans Bold 9.5", width=12.0, x_offset=2.0)
-                y += draw_markup(esc(b_str), font_desc="Sans 9.5", width=CONTENT_W - 14.0, x_offset=14.0) + 2.5
-            techs = [str(t).strip() for t in (proj.get("tech_stack") or []) if str(t).strip()]
-            if techs:
-                y += draw_markup(f"<i>Tech Stack: {esc(', '.join(techs))}</i>", font_desc="Sans Italic 9.2") + 2.0
-            y += 5.5
+        elif sec_key == "experiences" and experiences:
+            draw_section_header("EXPERIÊNCIA")
+            for exp in experiences:
+                role_company = str(exp.get("role") or "").strip()
+                if exp.get("company"):
+                    role_company += f" - {exp['company']}"
+                draw_entry_row(role_company, str(exp.get("period") or ""))
+                for b in exp.get("bullets") or []:
+                    b_str = str(b).strip()
+                    if not b_str:
+                        continue
+                    draw_markup("•", font_desc=f"Sans Bold {fs(9.5)}", width=12.0, x_offset=2.0)
+                    y += draw_markup(esc(b_str), font_desc=f"Sans {fs(9.5)}", width=CONTENT_W - 14.0, x_offset=14.0) + (2.2 * scale)
+                techs = [str(t).strip() for t in (exp.get("tech_stack") or []) if str(t).strip()]
+                if techs:
+                    y += draw_markup(f"<i>Tech Stack: {esc(', '.join(techs))}</i>", font_desc=f"Sans Italic {fs(9.2)}") + (1.8 * scale)
+                y += 4.5 * scale
 
-    if education or language_line:
-        draw_section_header("EDUCATION")
-        for edu in education:
-            parts = [f"<b>{esc(edu.get('degree'))}</b>"]
-            if edu.get("institution"):
-                parts.append(esc(edu.get("institution")))
-            if edu.get("period"):
-                parts.append(esc(edu.get("period")))
-            y += draw_markup(" - ".join(parts), font_desc="Sans 9.6") + 1.5
-            if edu.get("details"):
-                y += draw_markup(esc(edu.get("details")), font_desc="Sans 9.2") + 3.5
-        if language_line:
-            y += 2.0
-            y += draw_markup(esc(language_line), font_desc="Sans 9.5") + 2.0
+        elif sec_key == "projects" and projects:
+            draw_section_header("PROJETOS")
+            for proj in projects:
+                name_ctx = str(proj.get("name") or "").strip()
+                if proj.get("role_or_context"):
+                    name_ctx += f" - {proj['role_or_context']}"
+                draw_entry_row(name_ctx, str(proj.get("period") or ""))
+                for b in proj.get("bullets") or []:
+                    b_str = str(b).strip()
+                    if not b_str:
+                        continue
+                    draw_markup("•", font_desc=f"Sans Bold {fs(9.5)}", width=12.0, x_offset=2.0)
+                    y += draw_markup(esc(b_str), font_desc=f"Sans {fs(9.5)}", width=CONTENT_W - 14.0, x_offset=14.0) + (2.2 * scale)
+                techs = [str(t).strip() for t in (proj.get("tech_stack") or []) if str(t).strip()]
+                if techs:
+                    y += draw_markup(f"<i>Tech Stack: {esc(', '.join(techs))}</i>", font_desc=f"Sans Italic {fs(9.2)}") + (1.8 * scale)
+                y += 4.5 * scale
 
+        elif sec_key == "education" and (education or language_line):
+            draw_section_header("EDUCAÇÃO")
+            for edu in education:
+                parts = [f"<b>{esc(edu.get('degree'))}</b>"]
+                if edu.get("institution"):
+                    parts.append(esc(edu.get("institution")))
+                if edu.get("period"):
+                    parts.append(esc(edu.get("period")))
+                y += draw_markup(" - ".join(parts), font_desc=f"Sans {fs(9.6)}") + (1.4 * scale)
+                if edu.get("details"):
+                    y += draw_markup(esc(edu.get("details")), font_desc=f"Sans {fs(9.2)}") + (3.0 * scale)
+            if language_line:
+                y += 1.8 * scale
+                y += draw_markup(esc(language_line), font_desc=f"Sans {fs(9.5)}") + (1.8 * scale)
+
+    fits_single_page = y <= (PAGE_H - MARGIN_BOTTOM)
     surface.finish()
     surface.flush()
-    return buf.getvalue()
+    return (b"" if dry_run else buf.getvalue()), fits_single_page
 
 
 def _pdf_escape_winansi(text: str) -> bytes:
@@ -521,16 +570,18 @@ def _generate_pdf_pure_python(cv: Dict[str, Any], lang: str = "pt-BR") -> bytes:
         add_text(str(header.get("target_role")), "F2", 10.2, MARGIN_X, y)
         y -= 13
 
-    c1 = " | ".join(p for p in [f"Email: {header.get('email')}" if header.get("email") else "", str(header.get("location") or "")] if p)
+    c1 = str(header.get("contact_line_1") or "").strip() or " | ".join(
+        p for p in [f"Email: {header.get('email')}" if header.get("email") else "", str(header.get("location") or "")] if p
+    )
     if c1:
         add_text(c1, "F1", 9.2, MARGIN_X, y)
         y -= 12
-    c2 = " | ".join(
+    c2 = str(header.get("contact_line_2") or "").strip() or " | ".join(
         p
         for p in [
             f"LinkedIn: {header.get('linkedin')}" if header.get("linkedin") else "",
             f"GitHub: {header.get('github')}" if header.get("github") else "",
-            f"Phone: {header.get('phone')}" if header.get("phone") else "",
+            f"Contato: {header.get('phone')}" if header.get("phone") else "",
         ]
         if p
     )
@@ -538,53 +589,58 @@ def _generate_pdf_pure_python(cv: Dict[str, Any], lang: str = "pt-BR") -> bytes:
         add_text(c2, "F1", 9.2, MARGIN_X, y)
         y -= 10
 
-    if summary.get("enabled") and summary.get("text"):
-        add_section("SUMMARY" if lang.lower().startswith("en") else "RESUMO PROFISSIONAL")
-        for line in textwrap.wrap(str(summary["text"]), width=95):
-            add_text(line, "F1", 9.5, MARGIN_X, y)
-            y -= 12
-
-    for sec_title, items, title_key, sub_key in [
-        ("EXPERIENCE", cv.get("experiences") or [], "role", "company"),
-        ("PROJECTS", cv.get("projects") or [], "name", "role_or_context"),
-    ]:
-        if not items:
-            continue
-        add_section(sec_title)
-        for item in items:
-            left_t = str(item.get(title_key) or "")
-            if item.get(sub_key):
-                left_t += f" - {item[sub_key]}"
-            add_text(left_t, "F2", 10.0, MARGIN_X, y)
-            per = str(item.get("period") or "")
-            if per:
-                add_text(per, "F3", 9.5, PAGE_W - MARGIN_X - (len(per) * 4.8), y)
-            y -= 13
-            for b in item.get("bullets") or []:
-                wrapped = textwrap.wrap(str(b), width=92)
-                for idx, wline in enumerate(wrapped):
-                    prefix = "- " if idx == 0 else "  "
-                    add_text(prefix + wline, "F1", 9.5, MARGIN_X + 6, y)
-                    y -= 12
-            techs = [str(t).strip() for t in (item.get("tech_stack") or []) if str(t).strip()]
-            if techs:
-                add_text("Tech Stack: " + ", ".join(techs), "F3", 9.2, MARGIN_X, y)
-                y -= 15
-
+    section_order = cv.get("section_order") or ["summary", "experiences", "projects", "education"]
     edus = cv.get("education") or []
     lang_line = str(cv.get("language_line") or "").strip()
-    if edus or lang_line:
-        add_section("EDUCATION")
-        for edu in edus:
-            main_e = " - ".join(p for p in [str(edu.get("degree") or ""), str(edu.get("institution") or ""), str(edu.get("period") or "")] if p)
-            add_text(main_e, "F2", 9.6, MARGIN_X, y)
-            y -= 12
-            if edu.get("details"):
-                add_text(str(edu.get("details")), "F1", 9.2, MARGIN_X, y)
+
+    for sec_key in section_order:
+        if sec_key == "summary" and summary.get("enabled") and summary.get("text"):
+            add_section("RESUMO PROFISSIONAL")
+            for line in textwrap.wrap(str(summary["text"]), width=95):
+                add_text(line, "F1", 9.5, MARGIN_X, y)
+                y -= 12
+
+        elif sec_key in ("experiences", "projects"):
+            is_exp = sec_key == "experiences"
+            sec_title = "EXPERIÊNCIA" if is_exp else "PROJETOS"
+            items = (cv.get("experiences") if is_exp else cv.get("projects")) or []
+            title_key = "role" if is_exp else "name"
+            sub_key = "company" if is_exp else "role_or_context"
+            if not items:
+                continue
+            add_section(sec_title)
+            for item in items:
+                left_t = str(item.get(title_key) or "")
+                if item.get(sub_key):
+                    left_t += f" - {item[sub_key]}"
+                add_text(left_t, "F2", 10.0, MARGIN_X, y)
+                per = str(item.get("period") or "")
+                if per:
+                    add_text(per, "F3", 9.5, PAGE_W - MARGIN_X - (len(per) * 4.8), y)
                 y -= 13
-        if lang_line:
-            add_text(lang_line, "F1", 9.5, MARGIN_X, y)
-            y -= 12
+                for b in item.get("bullets") or []:
+                    wrapped = textwrap.wrap(str(b), width=92)
+                    for idx, wline in enumerate(wrapped):
+                        prefix = "- " if idx == 0 else "  "
+                        add_text(prefix + wline, "F1", 9.5, MARGIN_X + 6, y)
+                        y -= 12
+                techs = [str(t).strip() for t in (item.get("tech_stack") or []) if str(t).strip()]
+                if techs:
+                    add_text("Tech Stack: " + ", ".join(techs), "F3", 9.2, MARGIN_X, y)
+                    y -= 15
+
+        elif sec_key == "education" and (edus or lang_line):
+            add_section("EDUCAÇÃO")
+            for edu in edus:
+                main_e = " - ".join(p for p in [str(edu.get("degree") or ""), str(edu.get("institution") or ""), str(edu.get("period") or "")] if p)
+                add_text(main_e, "F2", 9.6, MARGIN_X, y)
+                y -= 12
+                if edu.get("details"):
+                    add_text(str(edu.get("details")), "F1", 9.2, MARGIN_X, y)
+                    y -= 13
+            if lang_line:
+                add_text(lang_line, "F1", 9.5, MARGIN_X, y)
+                y -= 12
 
     stream_data = b"\n".join(cmds)
     objs: List[bytes] = [

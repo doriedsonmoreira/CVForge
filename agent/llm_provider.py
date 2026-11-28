@@ -96,6 +96,16 @@ def list_available_models(config: Dict[str, Any]) -> List[Dict[str, str]]:
     return []
 
 
+PROVIDER_DEFAULT_URLS: Dict[str, str] = {
+    "openai": "https://api.openai.com/v1/chat/completions",
+    "groq": "https://api.groq.com/openai/v1/chat/completions",
+    "openrouter": "https://openrouter.ai/api/v1/chat/completions",
+    "deepseek": "https://api.deepseek.com/chat/completions",
+    "xai": "https://api.x.ai/v1/chat/completions",
+    "mistral": "https://api.mistral.ai/v1/chat/completions",
+}
+
+
 def call_llm_json(
     config: Dict[str, Any],
     system_prompt: str,
@@ -103,15 +113,24 @@ def call_llm_json(
     media_attachment: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     """
-    Chama o provedor configurado pelo usuário (Gemini, OpenAI ou Ollama)
-    usando apenas biblioteca padrão Python (urllib) para ter zero risco de
-    incompatibilidade com qualquer versão do Python (incluindo Python 3.14+).
+    Chama o provedor configurado pelo usuário:
+    - Google Gemini (gemini)
+    - Anthropic Claude (anthropic)
+    - OpenAI (openai)
+    - Groq (groq)
+    - OpenRouter (openrouter)
+    - DeepSeek (deepseek)
+    - xAI Grok (xai)
+    - Mistral AI (mistral)
+    - Ollama Local (ollama)
+    - Qualquer outro provedor customizado compatível com OpenAI (custom)
     """
     provider = (config.get("provider") or "gemini").lower().strip()
     model = (config.get("model") or "gemini-3.5-flash").strip()
     api_key = (config.get("api_key") or "").strip()
+    base_url = (config.get("base_url") or "").strip()
 
-    if provider in ("gemini", "openai") and not api_key:
+    if provider not in ("ollama", "custom") and not api_key:
         raise LLMProviderError(
             f"Sua chave de API ({provider.upper()}) ainda não foi configurada. "
             "Clique no botão '⚙️ Configurar IA (BYOK)' no topo da janela e cole sua API Key!"
@@ -125,21 +144,48 @@ def call_llm_json(
             messages=messages,
             media_attachment=media_attachment,
         )
-    elif provider == "openai":
-        raw_text = _call_openai_compatible(
-            url="https://api.openai.com/v1/chat/completions",
+    elif provider == "anthropic":
+        raw_text = _call_anthropic(
             api_key=api_key,
-            model=model or "gpt-4o-mini",
+            model=model or "claude-3-7-sonnet-latest",
             system_prompt=system_prompt,
             messages=messages,
+            media_attachment=media_attachment,
+        )
+    elif provider in PROVIDER_DEFAULT_URLS:
+        endpoint = PROVIDER_DEFAULT_URLS[provider]
+        raw_text = _call_openai_compatible(
+            url=endpoint,
+            api_key=api_key,
+            model=model,
+            system_prompt=system_prompt,
+            messages=messages,
+            use_json_format=(provider in ("openai", "groq", "deepseek", "mistral")),
         )
     elif provider == "ollama":
-        base_url = (config.get("base_url") or "http://localhost:11434").rstrip("/")
+        ollama_url = (base_url or "http://localhost:11434").rstrip("/")
         raw_text = _call_ollama(
-            base_url=base_url,
+            base_url=ollama_url,
             model=model or "llama3.1",
             system_prompt=system_prompt,
             messages=messages,
+        )
+    elif provider == "custom":
+        if not base_url:
+            raise LLMProviderError(
+                "Para usar um Provedor Customizado, informe a URL do endpoint (ex: https://.../v1/chat/completions)."
+            )
+        endpoint = base_url.rstrip("/")
+        if not endpoint.endswith("/chat/completions"):
+            if endpoint.endswith("/v1"):
+                endpoint += "/chat/completions"
+        raw_text = _call_openai_compatible(
+            url=endpoint,
+            api_key=api_key,
+            model=model,
+            system_prompt=system_prompt,
+            messages=messages,
+            use_json_format=False,
         )
     else:
         raise LLMProviderError(f"Provedor desconhecido: {provider}")
@@ -213,31 +259,108 @@ def _call_gemini(
     return "\n".join(p.get("text", "") for p in parts if "text" in p)
 
 
+def _call_anthropic(
+    api_key: str,
+    model: str,
+    system_prompt: str,
+    messages: List[Dict[str, str]],
+    media_attachment: Optional[Dict[str, str]] = None,
+) -> str:
+    """Conector nativo para a API da Anthropic (Claude) com suporte a imagens e PDFs."""
+    url = "https://api.anthropic.com/v1/messages"
+    anth_messages: List[Dict[str, Any]] = []
+
+    for msg in messages:
+        role = "assistant" if msg.get("role") in ("assistant", "model") else "user"
+        content_text = msg.get("content", "") or "..."
+        if anth_messages and anth_messages[-1]["role"] == role:
+            anth_messages[-1]["content"][0]["text"] += "\n\n" + content_text
+        else:
+            anth_messages.append({
+                "role": role,
+                "content": [{"type": "text", "text": content_text}],
+            })
+
+    if not anth_messages or anth_messages[0]["role"] != "user":
+        anth_messages.insert(0, {"role": "user", "content": [{"type": "text", "text": "Olá"}]})
+
+    if media_attachment and media_attachment.get("base64") and media_attachment.get("mime_type"):
+        mime = media_attachment["mime_type"].lower()
+        b64 = media_attachment["base64"]
+        if "pdf" in mime:
+            anth_messages[-1]["content"].append({
+                "type": "document",
+                "source": {"type": "base64", "media_type": "application/pdf", "data": b64},
+            })
+        elif mime.startswith("image/"):
+            anth_messages[-1]["content"].append({
+                "type": "image",
+                "source": {"type": "base64", "media_type": mime, "data": b64},
+            })
+
+    payload = {
+        "model": model,
+        "max_tokens": 4096,
+        "temperature": 0.35,
+        "system": system_prompt,
+        "messages": anth_messages,
+    }
+
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "x-api-key": api_key,
+            "anthropic-version": "2023-06-01",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=90) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+            blocks = body.get("content") or []
+            return "\n".join(b.get("text", "") for b in blocks if b.get("type") == "text")
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="replace")
+        raise LLMProviderError(f"Erro na API da Anthropic/Claude ({e.code}): {err_body}") from e
+    except urllib.error.URLError as e:
+        raise LLMProviderError(f"Falha de conexão com a Anthropic: {e.reason}") from e
+
+
 def _call_openai_compatible(
     url: str,
     api_key: str,
     model: str,
     system_prompt: str,
     messages: List[Dict[str, str]],
+    use_json_format: bool = True,
 ) -> str:
     oa_messages = [{"role": "system", "content": system_prompt}]
     for msg in messages:
         role = "assistant" if msg.get("role") in ("assistant", "model") else "user"
         oa_messages.append({"role": role, "content": msg.get("content", "")})
 
-    payload = {
+    payload: Dict[str, Any] = {
         "model": model,
         "messages": oa_messages,
         "temperature": 0.35,
-        "response_format": {"type": "json_object"},
     }
+    if use_json_format:
+        payload["response_format"] = {"type": "json_object"}
+
+    headers = {
+        "Content-Type": "application/json",
+        "HTTP-Referer": "http://localhost:8765",
+        "X-Title": "CVForge AI Agent",
+    }
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {api_key}",
-        },
+        headers=headers,
         method="POST",
     )
     try:
@@ -246,9 +369,9 @@ def _call_openai_compatible(
             return body["choices"][0]["message"]["content"]
     except urllib.error.HTTPError as e:
         err_body = e.read().decode("utf-8", errors="replace")
-        raise LLMProviderError(f"Erro na API OpenAI ({e.code}): {err_body}") from e
+        raise LLMProviderError(f"Erro na API ({e.code}): {err_body}") from e
     except urllib.error.URLError as e:
-        raise LLMProviderError(f"Falha de conexão com OpenAI: {e.reason}") from e
+        raise LLMProviderError(f"Falha de conexão com o provedor: {e.reason}") from e
 
 
 def _call_ollama(

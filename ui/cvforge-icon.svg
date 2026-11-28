@@ -1,10 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
-  <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#6366f1"/>
-      <stop offset="100%" stop-color="#8b5cf6"/>
-    </linearGradient>
-  </defs>
-  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
-  <path d="M72 20L34 72h28l-6 36 38-52H66l6-36z" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none">
+  <rect x="6" y="6" width="244" height="244" rx="54" fill="#13151A" stroke="#383D4A" stroke-width="6"/>
+  <!-- Document Frame (Option C evolution) -->
+  <path d="M160 52H90C76.7452 52 66 62.7452 66 76V184C66 197.255 76.7452 208 90 208H166C179.255 208 190 197.255 190 184V96" stroke="#F2F3F5" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Resume Header Lines -->
+  <line x1="92" y1="88" x2="144" y2="88" stroke="#A1A5AE" stroke-width="11" stroke-linecap="round"/>
+  <line x1="92" y1="108" x2="126" y2="108" stroke="#6C717B" stroke-width="10" stroke-linecap="round"/>
+  <!-- Asymmetric Blacksmith Anvil inside Document -->
+  <path d="M80 138L104 132H172V144H157C148 147 145 157 153 168H164V180H136L131 173H115L110 180H88V168H99C107 157 104 148 94 145L80 138Z" fill="#F2F3F5"/>
+  <!-- Amber Forge Spark -->
+  <path d="M188 38L195 57L214 64L195 71L188 90L181 71L162 64L181 57L188 38Z" fill="#F59E0B"/>
 </svg>
