@@ -44,14 +44,26 @@ def esc(val: Any) -> str:
     return html.escape(str(val or "").strip())
 
 
-def render_sarah_chen_html(cv: Dict[str, Any], lang: str = "pt-BR") -> str:
-    """Gera o documento HTML autossuficiente no padrão ATS (STAR + XYZ + Tech Stack recomendado por Augusto Galego)."""
+def _get_layout_metrics(cv: Dict[str, Any]) -> Tuple[float, float, float, float, float]:
+    layout = cv.get("layout_settings") if isinstance(cv.get("layout_settings"), dict) else {}
+    font_pt = max(8.0, min(12.0, float(layout.get("font_pt", 10.0))))
+    margin_y = max(6.0, min(25.0, float(layout.get("margin_y_mm", 14.0))))
+    margin_x = max(8.0, min(26.0, float(layout.get("margin_x_mm", 16.0))))
+    line_lh = max(1.12, min(1.60, float(layout.get("line_spacing", 1.38))))
+    f_scale = font_pt / 10.0
+    gap_scale = max(0.55, min(1.30, 1.0 - (1.38 - line_lh) * 1.6))
+    return f_scale, margin_y, margin_x, line_lh, gap_scale
+
+
+def render_sarah_chen_html(cv: Dict[str, Any], lang: str = "pt-BR", single_page: bool = False) -> str:
+    """Gera o documento HTML autossuficiente no padrão ATS (STAR + XYZ + Tech Stack) sincronizado 1:1 com o Preview."""
     header = cv.get("header") or {}
     summary = cv.get("summary") or {}
     experiences: List[Dict[str, Any]] = cv.get("experiences") or []
     projects: List[Dict[str, Any]] = cv.get("projects") or []
     education: List[Dict[str, Any]] = cv.get("education") or []
     language_line = str(cv.get("language_line") or "").strip()
+    f_scale, margin_y, margin_x, line_lh, gap_scale = _get_layout_metrics(cv)
 
     lbl_summary = "RESUMO PROFISSIONAL"
     lbl_exp = "EXPERIÊNCIA"
@@ -178,39 +190,85 @@ def render_sarah_chen_html(cv: Dict[str, Any], lang: str = "pt-BR") -> str:
     section_order = cv.get("section_order") or ["summary", "experiences", "projects", "education"]
     ordered_sections_html = "".join(sections_map.get(k, "") for k in section_order)
 
+    def pt(val: float) -> str:
+        return f"{val * f_scale:.2f}pt"
+
+    def gap(val: float) -> str:
+        return f"{val * gap_scale:.2f}pt"
+
+    if single_page:
+        page_css = "@page { size: A4; margin: 0; }"
+        body_box_css = "width: 210mm; max-height: 296.8mm; overflow: hidden;"
+        container_css = f"width: 210mm; padding: {margin_y:.2f}mm {margin_x:.2f}mm;"
+        entry_break_css = "auto"
+        autofit_script = """
+  <div id="pdfPageRuler" style="position:absolute;top:0;left:0;width:1px;height:296.6mm;visibility:hidden;pointer-events:none;"></div>
+  <script>
+    (function() {
+      var c = document.querySelector('.cv-container');
+      var r = document.getElementById('pdfPageRuler');
+      if (c && r) {
+        var maxH = r.offsetHeight;
+        var curH = c.scrollHeight;
+        if (maxH > 100 && curH > maxH) {
+          c.style.zoom = (maxH / curH).toFixed(4);
+        }
+      }
+    })();
+  </script>"""
+    else:
+        page_css = f"@page {{ size: A4; margin: {margin_y:.2f}mm {margin_x:.2f}mm; }}"
+        body_box_css = "width: 100%;"
+        container_css = "max-width: 100%; margin: 0 auto;"
+        entry_break_css = "avoid"
+        autofit_script = ""
+
     return f"""<!DOCTYPE html>
 <html lang="{esc(lang)}">
 <head>
 <meta charset="UTF-8">
 <title>{esc(header.get("full_name", "Curriculo"))}</title>
 <style>
-  @page {{ size: A4; margin: 14mm 16mm 14mm 16mm; }}
+  @font-face {{
+    font-family: "Geist";
+    src: local("Geist"), local("Fira Sans"), local("Noto Sans"), local("DejaVu Sans");
+    font-weight: 400 700;
+  }}
+  @font-face {{
+    font-family: "JetBrains Mono";
+    src: local("JetBrains Mono"), local("Fira Mono"), local("DejaVu Sans Mono"), local("monospace");
+    font-weight: 400 700;
+  }}
+  {page_css}
   * {{ box-sizing: border-box; margin: 0; padding: 0; }}
   body {{
-    font-family: "Inter", "Helvetica Neue", Arial, Calibri, sans-serif;
-    color: #111111; background: #ffffff; font-size: 10.2pt; line-height: 1.38;
+    font-family: "Geist", "Fira Sans", -apple-system, BlinkMacSystemFont, "DejaVu Sans", sans-serif;
+    color: #111318; background: #ffffff; font-size: {pt(10.2)}; line-height: {line_lh:.2f};
+    -webkit-print-color-adjust: exact;
+    {body_box_css}
   }}
-  .cv-header {{ margin-bottom: 11pt; }}
-  .header-name {{ font-size: 21pt; font-weight: 700; color: #000; line-height: 1.15; margin-bottom: 2pt; }}
-  .header-role {{ font-size: 10.5pt; font-weight: 600; color: #222; margin-bottom: 3pt; }}
-  .header-contact {{ font-size: 9.5pt; color: #1f1f1f; line-height: 1.35; }}
-  .cv-section {{ margin-top: 10pt; }}
+  .cv-container {{ {container_css} }}
+  .cv-header {{ margin-bottom: {gap(11.0)}; }}
+  .header-name {{ font-size: {pt(20.0)}; font-weight: 700; color: #0a0b0d; line-height: 1.18; letter-spacing: -0.02em; }}
+  .header-role {{ font-size: {pt(10.5)}; font-weight: 600; color: #1f232b; margin-bottom: {gap(4.0)}; }}
+  .header-contact {{ font-size: {pt(9.5)}; color: #3f4451; line-height: {max(1.18, line_lh - 0.02):.2f}; }}
+  .cv-section {{ margin-top: {gap(11.0)}; }}
   .section-title {{
-    font-size: 10.8pt; font-weight: 700; text-transform: uppercase;
-    border-bottom: 1.2px solid #222; padding-bottom: 2pt; margin-bottom: 6pt;
+    font-size: {pt(10.0)}; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #0a0b0d;
+    border-bottom: 1.4px solid #181a20; padding-bottom: {gap(2.5)}; margin-bottom: {gap(6.0)};
   }}
-  .summary-text {{ font-size: 9.8pt; color: #181818; margin-bottom: 4pt; }}
-  .entry {{ margin-bottom: 8.5pt; page-break-inside: avoid; }}
-  .entry-header {{ display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 2.5pt; }}
-  .entry-title {{ font-weight: 700; font-size: 10.3pt; color: #000; }}
-  .entry-period {{ font-style: italic; font-size: 9.6pt; color: #222; white-space: nowrap; margin-left: 12px; }}
-  .entry-bullets {{ list-style-type: disc; margin-left: 15pt; margin-bottom: 2.5pt; }}
-  .entry-bullets li {{ margin-bottom: 2pt; font-size: 9.9pt; }}
-  .tech-stack {{ font-size: 9.5pt; color: #222; margin-top: 1.5pt; }}
-  .edu-entry {{ margin-bottom: 4.5pt; }}
-  .edu-main {{ font-size: 10pt; }}
-  .edu-details {{ font-size: 9.5pt; color: #222; margin-top: 1pt; }}
-  .language-line {{ font-size: 9.7pt; font-weight: 500; margin-top: 4pt; }}
+  .summary-text {{ font-size: {pt(9.8)}; color: #181a20; margin-bottom: {gap(4.0)}; }}
+  .entry {{ margin-bottom: {gap(9.0)}; page-break-inside: {entry_break_css}; }}
+  .entry-header {{ display: flex; justify-content: space-between; align-items: baseline; flex-wrap: nowrap; gap: 14px; margin-bottom: {gap(2.5)}; }}
+  .entry-title {{ flex: 1 1 auto; min-width: 0; font-weight: 700; font-size: {pt(10.2)}; color: #0a0b0d; }}
+  .entry-period {{ flex: 0 0 auto; font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: {pt(9.2)}; color: #3f4451; white-space: nowrap; text-align: right; }}
+  .entry-bullets {{ list-style-type: disc; margin-left: 15pt; margin-bottom: {gap(3.0)}; }}
+  .entry-bullets li {{ margin-bottom: {gap(2.5)}; font-size: {pt(9.8)}; color: #181a20; }}
+  .tech-stack {{ font-size: {pt(9.4)}; color: #3f4451; margin-top: {gap(2.0)}; }}
+  .edu-entry {{ margin-bottom: {gap(5.0)}; }}
+  .edu-main {{ font-size: {pt(10.0)}; color: #0a0b0d; }}
+  .edu-details {{ font-size: {pt(9.5)}; color: #3f4451; margin-top: {gap(1.0)}; }}
+  .language-line {{ font-size: {pt(9.6)}; font-weight: 500; color: #181a20; margin-top: {gap(5.0)}; }}
 </style>
 </head>
 <body>
@@ -222,7 +280,7 @@ def render_sarah_chen_html(cv: Dict[str, Any], lang: str = "pt-BR") -> str:
       <div class="header-contact">{contact_line_2}</div>
     </header>
     {ordered_sections_html}
-  </div>
+  </div>{autofit_script}
 </body>
 </html>"""
 
@@ -267,31 +325,59 @@ def find_chromium_binary() -> Optional[str]:
     return None
 
 
-def generate_pdf_bytes(cv: Dict[str, Any], lang: str = "pt-BR") -> bytes:
+def generate_pdf_bytes(cv: Dict[str, Any], lang: str = "pt-BR", single_page: bool = False) -> bytes:
     """
-    Compila o currículo em um PDF A4 vetorial 100% legível por ATS em qualquer OS:
-    1. Tenta PangoCairo nativo (Linux).
-    2. Tenta Chromium/Edge/Chrome Headless (Windows, macOS, Linux).
+    Compila o currículo em um PDF A4 vetorial 100% legível por ATS em qualquer OS,
+    respeitando 1:1 os controles de layout (fonte, margens e espaçamento):
+    1. Tenta Chromium/Edge/Chrome Headless primeiro (mesmo motor CSS do Live Preview!).
+    2. Tenta PangoCairo nativo (Linux).
     3. Fallback universal: Gerador PDF 1.4 Vetorial em Python Puro (Zero dependências!).
     """
-    if HAS_PANGOCAIRO:
-        try:
-            return _generate_pdf_pangocairo(cv, lang)
-        except Exception:
-            pass
-
     browser_bin = find_chromium_binary()
     if browser_bin:
         try:
-            return _generate_pdf_headless_browser(browser_bin, cv, lang)
+            return _generate_pdf_headless_browser(browser_bin, cv, lang, single_page=single_page)
+        except Exception:
+            pass
+
+    if HAS_PANGOCAIRO:
+        try:
+            return _generate_pdf_pangocairo(cv, lang, single_page=single_page)
+        except Exception:
+            pass
+    elif os.name == "posix" and Path("/usr/bin/python3").is_file():
+        try:
+            import json as _json
+            payload = _json.dumps({"cv": cv, "lang": lang, "single_page": single_page}).encode("utf-8")
+            helper = (
+                "import sys, json; "
+                "from agent.pdf_exporter import HAS_PANGOCAIRO, _generate_pdf_pangocairo; "
+                "assert HAS_PANGOCAIRO; "
+                "d = json.loads(sys.stdin.buffer.read().decode('utf-8')); "
+                "sys.stdout.buffer.write(_generate_pdf_pangocairo(d['cv'], d['lang'], single_page=d['single_page']))"
+            )
+            res = subprocess.run(
+                ["/usr/bin/python3", "-c", helper],
+                input=payload,
+                capture_output=True,
+                timeout=15,
+                cwd=str(Path(__file__).resolve().parent.parent),
+            )
+            if res.returncode == 0 and res.stdout.startswith(b"%PDF-"):
+                return res.stdout
         except Exception:
             pass
 
     return _generate_pdf_pure_python(cv, lang)
 
 
-def _generate_pdf_headless_browser(browser_bin: str, cv: Dict[str, Any], lang: str) -> bytes:
-    html_content = render_sarah_chen_html(cv, lang=lang)
+def _generate_pdf_headless_browser(
+    browser_bin: str,
+    cv: Dict[str, Any],
+    lang: str,
+    single_page: bool = False,
+) -> bytes:
+    html_content = render_sarah_chen_html(cv, lang=lang, single_page=single_page)
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp_path = Path(tmpdir)
         html_file = tmp_path / "resume.html"
@@ -315,13 +401,15 @@ def _generate_pdf_headless_browser(browser_bin: str, cv: Dict[str, Any], lang: s
     raise RuntimeError("Headless browser failed")
 
 
-def _generate_pdf_pangocairo(cv: Dict[str, Any], lang: str = "pt-BR") -> bytes:
+def _generate_pdf_pangocairo(cv: Dict[str, Any], lang: str = "pt-BR", single_page: bool = False) -> bytes:
     """
-    Renderiza o currículo em PangoCairo com motor Auto-Fit de Página Única:
-    Testa a escala padrão (1.0) e, caso o conteúdo ultrapasse 1 folha A4,
-    reduz proporcionalmente fontes, margens e espaçamentos até caber 100%
-    em 1 única página A4 sem nunca quebrar para uma segunda folha.
+    Renderiza o currículo em PangoCairo aplicando `layout_settings` do usuário
+    (e Auto-Fit adicional caso `single_page=True` e ainda ultrapasse 1 folha A4).
     """
+    if not single_page:
+        final_bytes, _ = _try_render_pangocairo_single_page(cv, lang, 1.0, dry_run=False, allow_multipage=True)
+        return final_bytes
+
     for scale in (1.0, 0.94, 0.88, 0.82, 0.76, 0.70, 0.64):
         pdf_bytes, fits = _try_render_pangocairo_single_page(cv, lang, scale, dry_run=(scale > 0.64))
         if fits:
@@ -338,13 +426,18 @@ def _try_render_pangocairo_single_page(
     lang: str,
     scale: float,
     dry_run: bool = False,
+    allow_multipage: bool = False,
 ) -> Tuple[bytes, bool]:
     PAGE_W = 595.28
     PAGE_H = 841.89
-    MARGIN_X = max(28.0, 42.0 * scale)
-    MARGIN_TOP = max(22.0, 36.0 * scale)
-    MARGIN_BOTTOM = max(22.0, 34.0 * scale)
+    f_user, margin_y_mm, margin_x_mm, line_lh, gap_user = _get_layout_metrics(cv)
+    mm_to_pt = 72.0 / 25.4
+    MARGIN_X = max(20.0, margin_x_mm * mm_to_pt * scale)
+    MARGIN_TOP = max(18.0, margin_y_mm * mm_to_pt * scale)
+    MARGIN_BOTTOM = max(18.0, margin_y_mm * mm_to_pt * scale)
     CONTENT_W = PAGE_W - (2 * MARGIN_X)
+    eff_font_scale = f_user * scale
+    eff_gap_scale = gap_user * scale
 
     buf = io.BytesIO()
     surface = cairo.PDFSurface(buf, PAGE_W, PAGE_H)
@@ -352,7 +445,28 @@ def _try_render_pangocairo_single_page(
     y = MARGIN_TOP
 
     def fs(base_pt: float) -> str:
-        return f"{base_pt * scale:.2f}"
+        return f"{base_pt * eff_font_scale:.2f}"
+
+    pango_lh = max(0.88, (line_lh / 1.32) * (0.94 + 0.06 * scale))
+
+    def make_layout(font_desc: str, width: Optional[float] = None, align: Any = Pango.Alignment.LEFT) -> Any:
+        layout = PangoCairo.create_layout(ctx)
+        PangoCairo.context_set_resolution(layout.get_context(), 72.0)
+        layout.set_font_description(Pango.FontDescription(font_desc))
+        if width is not None:
+            layout.set_width(int(width * Pango.SCALE))
+            layout.set_wrap(Pango.WrapMode.WORD_CHAR)
+        layout.set_alignment(align)
+        if hasattr(layout, "set_line_spacing"):
+            layout.set_line_spacing(pango_lh)
+        return layout
+
+    def ensure_space(needed_h: float) -> None:
+        nonlocal y
+        if allow_multipage and y + needed_h > PAGE_H - MARGIN_BOTTOM and y > MARGIN_TOP + 10:
+            if not dry_run:
+                ctx.show_page()
+            y = MARGIN_TOP
 
     def draw_markup(
         markup: str,
@@ -360,20 +474,18 @@ def _try_render_pangocairo_single_page(
         width: float = CONTENT_W,
         x_offset: float = 0.0,
         align: Any = Pango.Alignment.LEFT,
-        line_spacing: float = 1.15,
         color: Tuple[float, float, float] = (0.07, 0.07, 0.07),
+        extra_after: float = 0.0,
+        advance_y: bool = True,
     ) -> float:
-        layout = PangoCairo.create_layout(ctx)
-        layout.set_font_description(Pango.FontDescription(font_desc))
-        layout.set_width(int(width * Pango.SCALE))
-        layout.set_wrap(Pango.WrapMode.WORD_CHAR)
-        layout.set_alignment(align)
-        if hasattr(layout, "set_line_spacing"):
-            layout.set_line_spacing(max(1.02, line_spacing * (0.92 + 0.08 * scale)))
+        nonlocal y
+        layout = make_layout(font_desc, width=width, align=align)
         layout.set_markup(markup, -1)
 
-        _, logical_rect = layout.get_pixel_extents()
-        h = float(logical_rect.height)
+        _, logical_rect = layout.get_extents()
+        h = float(logical_rect.height) / Pango.SCALE
+        if advance_y:
+            ensure_space(h)
 
         if not dry_run:
             ctx.save()
@@ -381,13 +493,33 @@ def _try_render_pangocairo_single_page(
             ctx.move_to(MARGIN_X + x_offset, y)
             PangoCairo.show_layout(ctx, layout)
             ctx.restore()
+
+        if advance_y:
+            y = y + h + extra_after
         return h
+
+    def draw_bullet_item(text_str: str) -> None:
+        nonlocal y
+        layout = make_layout(f"Sans {fs(9.8)}", width=CONTENT_W - 14.0)
+        layout.set_markup(esc(text_str), -1)
+        _, logical_rect = layout.get_extents()
+        h = float(logical_rect.height) / Pango.SCALE
+
+        ensure_space(h)
+        draw_markup("•", font_desc=f"Sans Bold {fs(9.8)}", width=12.0, x_offset=2.0, advance_y=False)
+        if not dry_run:
+            ctx.save()
+            ctx.set_source_rgb(0.09, 0.10, 0.12)
+            ctx.move_to(MARGIN_X + 14.0, y)
+            PangoCairo.show_layout(ctx, layout)
+            ctx.restore()
+        y = y + h + (2.4 * eff_gap_scale)
 
     def draw_section_header(title: str) -> None:
         nonlocal y
-        y += 7.5 * scale
-        h = draw_markup(f"<b>{esc(title.upper())}</b>", font_desc=f"Sans Bold {fs(10.5)}", color=(0.0, 0.0, 0.0))
-        y += h + (2.0 * scale)
+        y = y + (8.5 * eff_gap_scale)
+        ensure_space(28.0)
+        draw_markup(f"<b>{esc(title.upper())}</b>", font_desc=f"Sans Bold {fs(10.0)}", color=(0.0, 0.0, 0.0), extra_after=2.2 * eff_gap_scale)
         if not dry_run:
             ctx.save()
             ctx.set_source_rgb(0.1, 0.1, 0.1)
@@ -396,31 +528,33 @@ def _try_render_pangocairo_single_page(
             ctx.line_to(PAGE_W - MARGIN_X, y)
             ctx.stroke()
             ctx.restore()
-        y += 5.5 * scale
+        y = y + (5.8 * eff_gap_scale)
 
     def draw_entry_row(left_title: str, right_period: str) -> None:
         nonlocal y
-        layout_right = PangoCairo.create_layout(ctx)
-        layout_right.set_font_description(Pango.FontDescription(f"Sans Italic {fs(9.5)}"))
-        layout_right.set_markup(f"<i>{esc(right_period)}</i>", -1)
-        _, r_rect = layout_right.get_pixel_extents()
-        r_w = float(r_rect.width)
+        layout_right = make_layout(f"Monospace {fs(9.2)}")
+        layout_right.set_markup(esc(right_period), -1)
+        _, r_rect = layout_right.get_extents()
+        r_w = float(r_rect.width) / Pango.SCALE
 
+        left_w = max(150.0, CONTENT_W - r_w - 14.0)
+        layout_left = make_layout(f"Sans Bold {fs(10.2)}", width=left_w)
+        layout_left.set_markup(f"<b>{esc(left_title)}</b>", -1)
+        _, l_rect = layout_left.get_extents()
+        row_h = max(float(l_rect.height) / Pango.SCALE, float(r_rect.height) / Pango.SCALE)
+
+        ensure_space(row_h + 16.0)
         if not dry_run:
             ctx.save()
-            ctx.set_source_rgb(0.15, 0.15, 0.15)
-            ctx.move_to(PAGE_W - MARGIN_X - r_w, y)
+            ctx.set_source_rgb(0.24, 0.27, 0.32)
+            ctx.move_to(PAGE_W - MARGIN_X - r_w, y + 0.5)
             PangoCairo.show_layout(ctx, layout_right)
+            ctx.set_source_rgb(0.04, 0.04, 0.05)
+            ctx.move_to(MARGIN_X, y)
+            PangoCairo.show_layout(ctx, layout_left)
             ctx.restore()
 
-        left_w = max(150.0, CONTENT_W - r_w - 12.0)
-        h_left = draw_markup(
-            f"<b>{esc(left_title)}</b>",
-            font_desc=f"Sans Bold {fs(10.0)}",
-            width=left_w,
-            color=(0.0, 0.0, 0.0),
-        )
-        y += max(h_left, float(r_rect.height)) + (2.2 * scale)
+        y = y + row_h + (2.5 * eff_gap_scale)
 
     header = cv.get("header") or {}
     summary = cv.get("summary") or {}
@@ -432,10 +566,10 @@ def _try_render_pangocairo_single_page(
     lbl_summary = "RESUMO PROFISSIONAL"
 
     full_name = header.get("full_name") or "Seu Nome"
-    y += draw_markup(f"<b>{esc(full_name)}</b>", font_desc=f"Sans Bold {fs(20.0)}", color=(0.0, 0.0, 0.0)) + (1.8 * scale)
+    draw_markup(f"<b>{esc(full_name)}</b>", font_desc=f"Sans Bold {fs(20.0)}", color=(0.04, 0.04, 0.05), extra_after=1.8 * eff_gap_scale)
 
     if header.get("target_role"):
-        y += draw_markup(f"<b>{esc(header['target_role'])}</b>", font_desc=f"Sans Bold {fs(10.0)}", color=(0.15, 0.15, 0.15)) + (2.2 * scale)
+        draw_markup(f"<b>{esc(header['target_role'])}</b>", font_desc=f"Sans Bold {fs(10.5)}", color=(0.12, 0.14, 0.17), extra_after=2.5 * eff_gap_scale)
 
     line1_str = str(header.get("contact_line_1") or "").strip()
     if not line1_str:
@@ -446,7 +580,7 @@ def _try_render_pangocairo_single_page(
             c1.append(str(header["location"]))
         line1_str = " | ".join(c1)
     if line1_str:
-        y += draw_markup(esc(line1_str), font_desc=f"Sans {fs(9.2)}", color=(0.12, 0.12, 0.12)) + (1.4 * scale)
+        draw_markup(esc(line1_str), font_desc=f"Sans {fs(9.5)}", color=(0.24, 0.27, 0.32), extra_after=1.4 * eff_gap_scale)
 
     line2_str = str(header.get("contact_line_2") or "").strip()
     if not line2_str:
@@ -459,14 +593,14 @@ def _try_render_pangocairo_single_page(
             c2.append(f"Contato: {header['phone']}")
         line2_str = " | ".join(c2)
     if line2_str:
-        y += draw_markup(esc(line2_str), font_desc=f"Sans {fs(9.2)}", color=(0.12, 0.12, 0.12)) + (2.5 * scale)
+        draw_markup(esc(line2_str), font_desc=f"Sans {fs(9.5)}", color=(0.24, 0.27, 0.32), extra_after=2.5 * eff_gap_scale)
 
     section_order = cv.get("section_order") or ["summary", "experiences", "projects", "education"]
 
     for sec_key in section_order:
         if sec_key == "summary" and summary.get("enabled") and str(summary.get("text") or "").strip():
             draw_section_header(lbl_summary)
-            y += draw_markup(esc(summary.get("text")), font_desc=f"Sans {fs(9.5)}") + (3.5 * scale)
+            draw_markup(esc(summary.get("text")), font_desc=f"Sans {fs(9.8)}", extra_after=3.5 * eff_gap_scale)
 
         elif sec_key == "experiences" and experiences:
             draw_section_header("EXPERIÊNCIA")
@@ -477,14 +611,12 @@ def _try_render_pangocairo_single_page(
                 draw_entry_row(role_company, str(exp.get("period") or ""))
                 for b in exp.get("bullets") or []:
                     b_str = str(b).strip()
-                    if not b_str:
-                        continue
-                    draw_markup("•", font_desc=f"Sans Bold {fs(9.5)}", width=12.0, x_offset=2.0)
-                    y += draw_markup(esc(b_str), font_desc=f"Sans {fs(9.5)}", width=CONTENT_W - 14.0, x_offset=14.0) + (2.2 * scale)
+                    if b_str:
+                        draw_bullet_item(b_str)
                 techs = [str(t).strip() for t in (exp.get("tech_stack") or []) if str(t).strip()]
                 if techs:
-                    y += draw_markup(f"<i>Tech Stack: {esc(', '.join(techs))}</i>", font_desc=f"Sans Italic {fs(9.2)}") + (1.8 * scale)
-                y += 4.5 * scale
+                    draw_markup(f"<i>Tech Stack: {esc(', '.join(techs))}</i>", font_desc=f"Sans Italic {fs(9.4)}", color=(0.24, 0.27, 0.32), extra_after=1.8 * eff_gap_scale)
+                y = y + (5.5 * eff_gap_scale)
 
         elif sec_key == "projects" and projects:
             draw_section_header("PROJETOS")
@@ -495,14 +627,12 @@ def _try_render_pangocairo_single_page(
                 draw_entry_row(name_ctx, str(proj.get("period") or ""))
                 for b in proj.get("bullets") or []:
                     b_str = str(b).strip()
-                    if not b_str:
-                        continue
-                    draw_markup("•", font_desc=f"Sans Bold {fs(9.5)}", width=12.0, x_offset=2.0)
-                    y += draw_markup(esc(b_str), font_desc=f"Sans {fs(9.5)}", width=CONTENT_W - 14.0, x_offset=14.0) + (2.2 * scale)
+                    if b_str:
+                        draw_bullet_item(b_str)
                 techs = [str(t).strip() for t in (proj.get("tech_stack") or []) if str(t).strip()]
                 if techs:
-                    y += draw_markup(f"<i>Tech Stack: {esc(', '.join(techs))}</i>", font_desc=f"Sans Italic {fs(9.2)}") + (1.8 * scale)
-                y += 4.5 * scale
+                    draw_markup(f"<i>Tech Stack: {esc(', '.join(techs))}</i>", font_desc=f"Sans Italic {fs(9.4)}", color=(0.24, 0.27, 0.32), extra_after=1.8 * eff_gap_scale)
+                y = y + (5.5 * eff_gap_scale)
 
         elif sec_key == "education" and (education or language_line):
             draw_section_header("EDUCAÇÃO")
@@ -512,12 +642,12 @@ def _try_render_pangocairo_single_page(
                     parts.append(esc(edu.get("institution")))
                 if edu.get("period"):
                     parts.append(esc(edu.get("period")))
-                y += draw_markup(" - ".join(parts), font_desc=f"Sans {fs(9.6)}") + (1.4 * scale)
+                draw_markup(" - ".join(parts), font_desc=f"Sans {fs(10.0)}", extra_after=1.5 * eff_gap_scale)
                 if edu.get("details"):
-                    y += draw_markup(esc(edu.get("details")), font_desc=f"Sans {fs(9.2)}") + (3.0 * scale)
+                    draw_markup(esc(edu.get("details")), font_desc=f"Sans {fs(9.5)}", color=(0.24, 0.27, 0.32), extra_after=3.0 * eff_gap_scale)
             if language_line:
-                y += 1.8 * scale
-                y += draw_markup(esc(language_line), font_desc=f"Sans {fs(9.5)}") + (1.8 * scale)
+                y = y + (2.0 * eff_gap_scale)
+                draw_markup(esc(language_line), font_desc=f"Sans {fs(9.6)}", extra_after=1.8 * eff_gap_scale)
 
     fits_single_page = y <= (PAGE_H - MARGIN_BOTTOM)
     surface.finish()
@@ -539,14 +669,18 @@ def _generate_pdf_pure_python(cv: Dict[str, Any], lang: str = "pt-BR") -> bytes:
     """
     PAGE_W = 595.28
     PAGE_H = 841.89
-    MARGIN_X = 42.0
-    y = PAGE_H - 42.0
+    f_scale, margin_y_mm, margin_x_mm, line_lh, gap_scale = _get_layout_metrics(cv)
+    mm_to_pt = 72.0 / 25.4
+    MARGIN_X = margin_x_mm * mm_to_pt
+    y = PAGE_H - (margin_y_mm * mm_to_pt) - (14.0 * f_scale)
+    step_line = 12.0 * f_scale * (line_lh / 1.38)
+    wrap_chars = max(72, int(92 * (45.0 / max(22.0, MARGIN_X)) / f_scale))
     cmds: List[bytes] = []
 
     def add_text(txt: str, font: str, size: float, x: float, cur_y: float) -> None:
         esc_bytes = _pdf_escape_winansi(txt)
         cmds.append(
-            f"BT /{font} {size:.1f} Tf 1 0 0 1 {x:.2f} {cur_y:.2f} Tm (".encode("ascii")
+            f"BT /{font} {size * f_scale:.2f} Tf 1 0 0 1 {x:.2f} {cur_y:.2f} Tm (".encode("ascii")
             + esc_bytes
             + b") Tj ET"
         )
@@ -556,26 +690,26 @@ def _generate_pdf_pure_python(cv: Dict[str, Any], lang: str = "pt-BR") -> bytes:
 
     def add_section(title: str) -> None:
         nonlocal y
-        y -= 10
-        add_text(title.upper(), "F2", 10.5, MARGIN_X, y)
-        y -= 4
+        y -= 10.0 * gap_scale
+        add_text(title.upper(), "F2", 10.2, MARGIN_X, y)
+        y -= 4.0 * gap_scale
         add_line(y)
-        y -= 12
+        y -= 11.5 * gap_scale
 
     header = cv.get("header") or {}
     summary = cv.get("summary") or {}
     add_text(str(header.get("full_name") or "Seu Nome"), "F2", 20.0, MARGIN_X, y)
-    y -= 15
+    y -= 14.5 * gap_scale
     if header.get("target_role"):
         add_text(str(header.get("target_role")), "F2", 10.2, MARGIN_X, y)
-        y -= 13
+        y -= 12.5 * gap_scale
 
     c1 = str(header.get("contact_line_1") or "").strip() or " | ".join(
         p for p in [f"Email: {header.get('email')}" if header.get("email") else "", str(header.get("location") or "")] if p
     )
     if c1:
         add_text(c1, "F1", 9.2, MARGIN_X, y)
-        y -= 12
+        y -= step_line
     c2 = str(header.get("contact_line_2") or "").strip() or " | ".join(
         p
         for p in [
@@ -587,7 +721,7 @@ def _generate_pdf_pure_python(cv: Dict[str, Any], lang: str = "pt-BR") -> bytes:
     )
     if c2:
         add_text(c2, "F1", 9.2, MARGIN_X, y)
-        y -= 10
+        y -= 9.5 * gap_scale
 
     section_order = cv.get("section_order") or ["summary", "experiences", "projects", "education"]
     edus = cv.get("education") or []
@@ -596,9 +730,9 @@ def _generate_pdf_pure_python(cv: Dict[str, Any], lang: str = "pt-BR") -> bytes:
     for sec_key in section_order:
         if sec_key == "summary" and summary.get("enabled") and summary.get("text"):
             add_section("RESUMO PROFISSIONAL")
-            for line in textwrap.wrap(str(summary["text"]), width=95):
+            for line in textwrap.wrap(str(summary["text"]), width=wrap_chars):
                 add_text(line, "F1", 9.5, MARGIN_X, y)
-                y -= 12
+                y -= step_line
 
         elif sec_key in ("experiences", "projects"):
             is_exp = sec_key == "experiences"
@@ -616,31 +750,31 @@ def _generate_pdf_pure_python(cv: Dict[str, Any], lang: str = "pt-BR") -> bytes:
                 add_text(left_t, "F2", 10.0, MARGIN_X, y)
                 per = str(item.get("period") or "")
                 if per:
-                    add_text(per, "F3", 9.5, PAGE_W - MARGIN_X - (len(per) * 4.8), y)
-                y -= 13
+                    add_text(per, "F3", 9.2, PAGE_W - MARGIN_X - (len(per) * 4.6 * f_scale), y)
+                y -= step_line + 1.0
                 for b in item.get("bullets") or []:
-                    wrapped = textwrap.wrap(str(b), width=92)
+                    wrapped = textwrap.wrap(str(b), width=wrap_chars)
                     for idx, wline in enumerate(wrapped):
                         prefix = "- " if idx == 0 else "  "
                         add_text(prefix + wline, "F1", 9.5, MARGIN_X + 6, y)
-                        y -= 12
+                        y -= step_line
                 techs = [str(t).strip() for t in (item.get("tech_stack") or []) if str(t).strip()]
                 if techs:
                     add_text("Tech Stack: " + ", ".join(techs), "F3", 9.2, MARGIN_X, y)
-                    y -= 15
+                    y -= step_line + (2.5 * gap_scale)
 
         elif sec_key == "education" and (edus or lang_line):
             add_section("EDUCAÇÃO")
             for edu in edus:
                 main_e = " - ".join(p for p in [str(edu.get("degree") or ""), str(edu.get("institution") or ""), str(edu.get("period") or "")] if p)
                 add_text(main_e, "F2", 9.6, MARGIN_X, y)
-                y -= 12
+                y -= step_line
                 if edu.get("details"):
                     add_text(str(edu.get("details")), "F1", 9.2, MARGIN_X, y)
-                    y -= 13
+                    y -= step_line + 1.0
             if lang_line:
                 add_text(lang_line, "F1", 9.5, MARGIN_X, y)
-                y -= 12
+                y -= step_line
 
     stream_data = b"\n".join(cmds)
     objs: List[bytes] = [

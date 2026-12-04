@@ -14,6 +14,7 @@ Recursos de Segurança & UX:
 
 from __future__ import annotations
 import argparse
+import base64
 import json
 import mimetypes
 import os
@@ -24,17 +25,46 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
+import urllib.request
 import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict
 
+ROOT_DIR = Path(__file__).resolve().parent
+
+
+def _ensure_local_venv() -> None:
+    """Reexecuta automaticamente com o `.venv` local se existir, habilitando o faster-whisper."""
+    if os.environ.get("CVFORGE_NO_VENV_REEXEC") == "1":
+        return
+    if os.name == "nt":
+        venv_py = ROOT_DIR / ".venv" / "Scripts" / "python.exe"
+    else:
+        venv_py = ROOT_DIR / ".venv" / "bin" / "python"
+    if not venv_py.is_file():
+        return
+    try:
+        if Path(sys.executable).resolve() != venv_py.resolve():
+            os.environ["CVFORGE_NO_VENV_REEXEC"] = "1"
+            if os.name == "nt":
+                sys.exit(subprocess.call([str(venv_py), *sys.argv]))
+            os.execv(str(venv_py), [str(venv_py), *sys.argv])
+    except Exception:
+        pass
+
+
+_ensure_local_venv()
+
 from agent.llm_provider import LLMProviderError, list_available_models
-from agent.orchestrator import get_app_state, reset_chat_history, run_agent_turn
+from agent.orchestrator import compute_server_build_hash, get_app_state, reset_chat_history, run_agent_turn
 from agent.pdf_exporter import find_chromium_binary, generate_pdf_bytes, render_sarah_chen_html
+from agent.speech_transcriber import SpeechTranscriptionError, get_speech_status, transcribe_audio_bytes
 from agent.schemas import (
     CHAT_HISTORY_PATH,
+    DATA_DIR,
     ensure_data_files,
     get_guidelines,
     load_json,
@@ -45,7 +75,6 @@ from agent.schemas import (
     save_master_profile,
 )
 
-ROOT_DIR = Path(__file__).resolve().parent
 UI_DIR = ROOT_DIR / "ui"
 MAX_BODY_BYTES = 25 * 1024 * 1024  # 25 MB
 
@@ -63,14 +92,19 @@ class CVForgeHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
-    def _read_json_body(self) -> Dict[str, Any]:
+    def _read_raw_body(self) -> bytes:
         length = int(self.headers.get("Content-Length", "0"))
         if length <= 0:
-            return {}
+            return b""
         if length > MAX_BODY_BYTES:
             raise ValueError("Arquivo ou requisição excede o limite de 25 MB.")
-        raw = self.rfile.read(length).decode("utf-8")
-        return json.loads(raw)
+        return self.rfile.read(length)
+
+    def _read_json_body(self) -> Dict[str, Any]:
+        raw_bytes = self._read_raw_body()
+        if not raw_bytes:
+            return {}
+        return json.loads(raw_bytes.decode("utf-8"))
 
     def do_GET(self) -> None:
         clean_path = self.path.split("?")[0]
@@ -108,6 +142,10 @@ class CVForgeHandler(BaseHTTPRequestHandler):
         if clean_path == "/api/models":
             from agent.schemas import get_config
             self._send_json({"models": list_available_models(get_config())})
+            return
+
+        if clean_path.startswith("/api/"):
+            self._send_json({"error": f"Endpoint não encontrado: {clean_path}"}, status=404)
             return
 
         self.send_error(HTTPStatus.NOT_FOUND, "Recurso não encontrado")
@@ -161,11 +199,38 @@ class CVForgeHandler(BaseHTTPRequestHandler):
                 self._send_json(state)
                 return
 
+            parsed_url = urllib.parse.urlsplit(self.path)
+            clean_post_path = parsed_url.path
+
+            if clean_post_path == "/api/transcribe":
+                content_type = self.headers.get("Content-Type", "audio/webm")
+                query_params = urllib.parse.parse_qs(parsed_url.query)
+                lang = (query_params.get("lang") or ["pt"])[0]
+
+                if content_type.lower().startswith("application/json"):
+                    body = self._read_json_body()
+                    b64_audio = str(body.get("audio_base64") or "").strip()
+                    audio_bytes = base64.b64decode(b64_audio) if b64_audio else b""
+                    mime_type = str(body.get("mime_type") or "audio/webm")
+                    lang = str(body.get("language") or lang)
+                else:
+                    audio_bytes = self._read_raw_body()
+                    mime_type = content_type
+
+                result = transcribe_audio_bytes(
+                    audio_bytes=audio_bytes,
+                    mime_type=mime_type,
+                    language=lang,
+                )
+                self._send_json(result)
+                return
+
             if self.path == "/api/export/pdf":
                 body = self._read_json_body()
                 cv_obj = normalize_cv_dict(body.get("cv") or {})
                 lang = body.get("lang", "pt-BR")
-                pdf_bytes = generate_pdf_bytes(cv_obj, lang=lang)
+                single_page = bool(body.get("single_page", False))
+                pdf_bytes = generate_pdf_bytes(cv_obj, lang=lang, single_page=single_page)
                 self.send_response(200)
                 self.send_header("Content-Type", "application/pdf")
                 self.send_header("Content-Disposition", 'attachment; filename="Curriculo.pdf"')
@@ -178,7 +243,8 @@ class CVForgeHandler(BaseHTTPRequestHandler):
                 body = self._read_json_body()
                 cv_obj = normalize_cv_dict(body.get("cv") or {})
                 lang = body.get("lang", "pt-BR")
-                html_str = render_sarah_chen_html(cv_obj, lang=lang)
+                single_page = bool(body.get("single_page", False))
+                html_str = render_sarah_chen_html(cv_obj, lang=lang, single_page=single_page)
                 payload = html_str.encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -187,8 +253,12 @@ class CVForgeHandler(BaseHTTPRequestHandler):
                 self.wfile.write(payload)
                 return
 
+            if clean_post_path.startswith("/api/"):
+                self._send_json({"error": f"Endpoint não encontrado: {clean_post_path}"}, status=404)
+                return
+
             self.send_error(HTTPStatus.NOT_FOUND, "Endpoint não encontrado")
-        except LLMProviderError as e:
+        except (LLMProviderError, SpeechTranscriptionError) as e:
             self._send_json({"error": str(e)}, status=400)
         except Exception as e:
             self._send_json({"error": f"Erro interno: {e}"}, status=500)
@@ -207,6 +277,112 @@ class CVForgeHandler(BaseHTTPRequestHandler):
 def is_port_in_use(port: int) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def _is_running_server_current(port: int) -> bool:
+    """Verifica se o servidor ativo na porta já está rodando a versão exata do código em disco."""
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"http://127.0.0.1:{port}/api/state", timeout=2.0) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        if data.get("server_version") != compute_server_build_hash():
+            return False
+        remote_speech = data.get("speech")
+        if not isinstance(remote_speech, dict):
+            return False
+        local_speech = get_speech_status()
+        if local_speech.get("available") and not remote_speech.get("available"):
+            return False
+        return True
+    except Exception:
+        return False
+
+
+def _stop_stale_server_on_port(port: int) -> bool:
+    """Encerra uma instância antiga do próprio CVForge na porta informada para permitir atualização."""
+    import re
+    import signal
+
+    my_pids = {os.getpid(), os.getppid()}
+    candidate_pids: set[int] = set()
+
+    pid_file = DATA_DIR / "server.pid"
+    if pid_file.is_file():
+        try:
+            old_pid = int(pid_file.read_text(encoding="utf-8").strip())
+            if old_pid not in my_pids:
+                candidate_pids.add(old_pid)
+        except Exception:
+            pass
+
+    if os.name != "nt":
+        lsof_exe = shutil.which("lsof")
+        if lsof_exe:
+            try:
+                res = subprocess.run(
+                    [lsof_exe, "-ti", f"tcp:{port}", "-sTCP:LISTEN"],
+                    capture_output=True,
+                    text=True,
+                    timeout=3,
+                )
+                for tok in res.stdout.split():
+                    if tok.isdigit():
+                        candidate_pids.add(int(tok))
+            except Exception:
+                pass
+
+        ss_exe = shutil.which("ss")
+        if ss_exe and not candidate_pids:
+            try:
+                res = subprocess.run(
+                    [ss_exe, "-tlnp", f"sport = :{port}"],
+                    capture_output=True,
+                    text=True,
+                    timeout=3,
+                )
+                for m in re.findall(r"pid=(\d+)", res.stdout):
+                    candidate_pids.add(int(m))
+            except Exception:
+                pass
+
+        pgrep_exe = shutil.which("pgrep")
+        if pgrep_exe and not candidate_pids:
+            try:
+                res = subprocess.run(
+                    [pgrep_exe, "-f", "app.py"],
+                    capture_output=True,
+                    text=True,
+                    timeout=3,
+                )
+                for tok in res.stdout.split():
+                    if tok.isdigit():
+                        candidate_pids.add(int(tok))
+            except Exception:
+                pass
+
+        targets = candidate_pids - my_pids
+        for pid in targets:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except Exception:
+                pass
+
+        for _ in range(12):
+            if not is_port_in_use(port):
+                return True
+            time.sleep(0.15)
+
+        for pid in targets:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except Exception:
+                pass
+
+    for _ in range(15):
+        if not is_port_in_use(port):
+            return True
+        time.sleep(0.15)
+    return not is_port_in_use(port)
 
 
 def launch_desktop_window(url: str) -> None:
@@ -253,19 +429,31 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="CVForge AI Agent Desktop Studio")
     parser.add_argument("--port", type=int, default=8765, help="Porta local do servidor")
     parser.add_argument("--no-window", action="store_true", help="Não abrir a janela desktop automaticamente")
+    parser.add_argument("--restart", action="store_true", help="Reinicia o servidor local caso já esteja em execução")
     args = parser.parse_args()
 
     ensure_data_files()
     url = f"http://127.0.0.1:{args.port}"
 
-    # Se já estiver rodando em background (ex: usuário clicou no ícone da barra de tarefas), apenas abre a janela!
+    # Se já estiver rodando em background, verifica se está atualizado; se for versão antiga, atualiza sozinho!
     if is_port_in_use(args.port):
-        print(f"⚡ CVForge já está ativo em {url}. Abrindo janela do aplicativo...")
-        if not args.no_window:
-            launch_desktop_window(url)
-        return
+        if not args.restart and _is_running_server_current(args.port):
+            print(f"⚡ CVForge já está ativo em {url}. Abrindo janela do aplicativo...")
+            if not args.no_window:
+                launch_desktop_window(url)
+            return
+        print(f"♻️ Atualizando servidor local do CVForge na porta {args.port}...")
+        if not _stop_stale_server_on_port(args.port):
+            print(f"⚠️ Não foi possível liberar a porta {args.port} automaticamente.")
+            if not args.no_window:
+                launch_desktop_window(url)
+            return
 
     server = ThreadingHTTPServer(("127.0.0.1", args.port), CVForgeHandler)
+    try:
+        (DATA_DIR / "server.pid").write_text(str(os.getpid()), encoding="utf-8")
+    except Exception:
+        pass
     print(f"⚡ CVForge AI Agent Studio rodando em: {url}")
     if not args.no_window:
         threading.Thread(target=launch_desktop_window, args=(url,), daemon=True).start()

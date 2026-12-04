@@ -1,6 +1,9 @@
 # =============================================================================
 # CVForge — Dependências
 # O núcleo do CVForge (servidor, conector multi-IA BYOK e gerador PDF 1.4) foi
-# construído 100% com a Biblioteca Padrão do Python (Python 3.9+), portanto
-# RODA DIRETO sem precisar instalar pacotes externos via pip!
+# construído 100% com a Biblioteca Padrão do Python (Python 3.9+) e roda direto
+# mesmo sem pacotes externos.
+#
+# Dependência opcional recomendada para transcrição de voz 100% offline no chat:
 # =============================================================================
+faster-whisper>=1.1.0

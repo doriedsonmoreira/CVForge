@@ -17,14 +17,18 @@ O Orquestrador é o "Loop de Execução" (Runtime) do Agente. Ele:
 
 from __future__ import annotations
 import base64
+import json
+import re
 import subprocess
 import tempfile
 from datetime import datetime
+import hashlib
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from agent.llm_provider import LLMProviderError, call_llm_json
 from agent.prompts import build_system_prompt
+from agent.speech_transcriber import get_speech_status
 from agent.schemas import (
     CHAT_HISTORY_PATH,
     TAILORED_DIR,
@@ -37,6 +41,53 @@ from agent.schemas import (
     save_json,
     save_master_profile,
 )
+
+
+def sanitize_agent_reply(reply_text: str) -> str:
+    """Remove qualquer JSON bruto de currículo que o LLM tente infiltrar dentro de `reply`."""
+    cleaned = str(reply_text or "").strip()
+    if not cleaned:
+        return "Pronto! Atualizei as informações."
+
+    cv_keys = (
+        '"header"',
+        '"updated_master_profile"',
+        '"updated_tailored_cv"',
+        '"section_order"',
+        '"contact_line_1"',
+        '"experiences"',
+    )
+
+    if cleaned.startswith("{") and any(k in cleaned for k in cv_keys):
+        try:
+            nested = json.loads(cleaned, strict=False)
+            if isinstance(nested, dict):
+                inner_reply = str(nested.get("reply") or "").strip()
+                if inner_reply and not inner_reply.startswith("{"):
+                    cleaned = inner_reply
+                else:
+                    return "Pronto! Atualizei as informações diretamente no currículo ao lado."
+        except Exception:
+            m = re.search(r'"reply"\s*:\s*"((?:\\.|[^"\\])*)', cleaned, flags=re.DOTALL)
+            if m and m.group(1).strip():
+                cleaned = (
+                    m.group(1)
+                    .replace("\\n", "\n")
+                    .replace('\\"', '"')
+                    .replace("\\\\", "\\")
+                    .strip()
+                )
+            else:
+                return "Pronto! Atualizei as informações diretamente no currículo ao lado."
+
+    def _strip_cv_fence(match: re.Match[str]) -> str:
+        block = match.group(1) or ""
+        if any(k in block for k in cv_keys):
+            return ""
+        return match.group(0)
+
+    cleaned = re.sub(r"```(?:json)?\s*([\s\S]*?)```", _strip_cv_fence, cleaned, flags=re.IGNORECASE).strip()
+    return cleaned or "Pronto! Atualizei as informações diretamente no currículo ao lado."
 
 
 def extract_text_from_pdf_bytes(pdf_bytes: bytes) -> str:
@@ -62,6 +113,21 @@ def extract_text_from_pdf_bytes(pdf_bytes: bytes) -> str:
     return ""
 
 
+def compute_server_build_hash() -> str:
+    """Calcula hash do código Python atual para detectar e reiniciar servidores antigos automaticamente."""
+    root = Path(__file__).resolve().parent.parent
+    h = hashlib.sha256()
+    targets = [root / "app.py"] + sorted((root / "agent").glob("*.py"))
+    for p in targets:
+        if p.is_file():
+            h.update(p.name.encode("utf-8"))
+            h.update(p.read_bytes())
+    return h.hexdigest()[:12]
+
+
+SERVER_BUILD_HASH = compute_server_build_hash()
+
+
 def get_app_state() -> Dict[str, Any]:
     """Retorna todo o estado atual do Agente para a interface Desktop (mascarando a API Key)."""
     config = get_config()
@@ -79,10 +145,12 @@ def get_app_state() -> Dict[str, Any]:
         },
     )
     return {
+        "server_version": SERVER_BUILD_HASH,
         "config": masked_config,
         "master_profile": get_master_profile(),
         "guidelines": get_guidelines(),
         "chat_history": history_data,
+        "speech": get_speech_status(),
     }
 
 
@@ -174,7 +242,16 @@ def run_agent_turn(
         media_attachment=media_attachment,
     )
 
-    reply_text = str(llm_result.get("reply") or "Pronto! Atualizei as informações.").strip()
+    bare_cv = llm_result.get("_bare_cv_object")
+    if isinstance(bare_cv, dict) and bare_cv.get("header"):
+        if mode == "job_tailor" and not llm_result.get("updated_tailored_cv"):
+            llm_result["updated_tailored_cv"] = bare_cv
+        elif not llm_result.get("updated_master_profile"):
+            llm_result["updated_master_profile"] = bare_cv
+
+    reply_text = sanitize_agent_reply(
+        str(llm_result.get("reply") or "Pronto! Atualizei as informações.")
+    )
     agent_thought = str(llm_result.get("agent_thought") or "").strip()
 
     memory_actions: List[str] = []
@@ -182,12 +259,19 @@ def run_agent_turn(
     # 1. Verifica se o Agente atualizou o Master Profile (Inclusive Retroalimentação em vagas!)
     updated_master = llm_result.get("updated_master_profile")
     if isinstance(updated_master, dict) and updated_master.get("header"):
+        if "layout_settings" not in updated_master and isinstance(master_profile.get("layout_settings"), dict):
+            updated_master["layout_settings"] = master_profile["layout_settings"]
         master_profile = save_master_profile(updated_master)
         memory_actions.append("Master Profile atualizado na memória permanente")
 
     # 2. Verifica se o Agente gerou ou atualizou o Currículo Adaptado para a Vaga
     updated_tailored = llm_result.get("updated_tailored_cv")
     if isinstance(updated_tailored, dict) and updated_tailored.get("header"):
+        prev_tailored = history_data.get("active_tailored_cv") or {}
+        if "layout_settings" not in updated_tailored:
+            inherited_layout = prev_tailored.get("layout_settings") or master_profile.get("layout_settings")
+            if isinstance(inherited_layout, dict):
+                updated_tailored["layout_settings"] = inherited_layout
         normalized_tailored = normalize_cv_dict(updated_tailored)
         history_data["active_tailored_cv"] = normalized_tailored
         _save_tailored_snapshot(normalized_tailored, llm_result.get("job_analysis"))

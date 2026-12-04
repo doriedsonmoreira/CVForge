@@ -17,12 +17,17 @@ let appState = {
     active_tailored_cv: null,
   },
   pendingAttachment: null, // { base64, mime, name }
+  speech: { available: true, engine: "faster-whisper", model: "small", model_cached: false },
 };
 
 /* LUCIDE & BRAND SVG ICON PRIMITIVES (Opção E: Folha + Bigorna + Faísca Âmbar) */
 const ICONS = {
   sparkAgent: `<svg class="icon-svg" width="16" height="16" viewBox="0 0 256 256" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M160 44H86C70.536 44 58 56.536 58 72V188C58 203.464 70.536 216 86 216H170C185.464 216 198 203.464 198 188V94" stroke="#F2F3F5" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/><line x1="88" y1="84" x2="144" y2="84" stroke="#A1A5AE" stroke-width="14" stroke-linecap="round"/><path d="M76 140L102 133H176V146H160C150 149 147 160 155 172H167V185H137L132 177H114L109 185H85V172H97C105 160 102 150 91 147L76 140Z" fill="#F2F3F5"/><path d="M194 30L202 52L224 60L202 68L194 90L186 68L164 60L186 52L194 30Z" fill="#F59E0B"/></svg>`,
-  trash: `<svg class="icon-svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>`,
+  gripVertical: `<svg class="icon-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="12" r="1"/><circle cx="9" cy="5" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="19" r="1"/></svg>`,
+  arrowUp: `<svg class="icon-svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>`,
+  arrowDown: `<svg class="icon-svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>`,
+  plus: `<svg class="icon-svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>`,
+  trash: `<svg class="icon-svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>`,
   sendUp: `<svg class="icon-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>`,
   download: `<svg class="icon-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>`,
   chevronDown: `<svg class="icon-svg custom-select-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`,
@@ -31,6 +36,8 @@ const ICONS = {
 
 document.addEventListener("DOMContentLoaded", () => {
   initCustomSelects();
+  initComposerResize();
+  initSheetPageObserver();
   fetchState();
 
   document.addEventListener("click", (e) => {
@@ -42,13 +49,73 @@ document.addEventListener("DOMContentLoaded", () => {
       if (btn) btn.setAttribute("aria-expanded", "false");
     }
 
+    const layoutWrap = document.getElementById("layoutPopoverWrap");
+    const layoutPop = document.getElementById("layoutPopover");
+    const layoutBtn = document.getElementById("btnPageLayout");
+    if (layoutWrap && layoutPop && !layoutWrap.contains(e.target)) {
+      layoutPop.classList.add("hidden");
+      if (layoutBtn) layoutBtn.setAttribute("aria-expanded", "false");
+    }
+
     document.querySelectorAll(".custom-select.open").forEach((cs) => {
       if (!cs.contains(e.target)) {
         closeCustomSelect(cs);
       }
     });
+
+    document.querySelectorAll(".sc-gutter-wrap.open").forEach((gw) => {
+      if (!gw.contains(e.target)) {
+        closeGutterMenu(gw);
+      }
+    });
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (voiceState.isRecording && !voiceState.isTranscribing) {
+        e.preventDefault();
+        cancelVoiceRecording();
+        return;
+      }
+      closeAllGutterMenus();
+      closeLayoutPopover();
+      closeOverflowDownloadModal();
+    }
   });
 });
+
+function closeGutterMenu(wrap) {
+  wrap.classList.remove("open", "flip-up");
+  const menu = wrap.querySelector(".sc-block-menu");
+  const btn = wrap.querySelector(".sc-gutter-btn");
+  if (menu) menu.classList.add("hidden");
+  if (btn) btn.setAttribute("aria-expanded", "false");
+}
+
+function closeAllGutterMenus() {
+  document.querySelectorAll(".sc-gutter-wrap.open").forEach((gw) => closeGutterMenu(gw));
+}
+
+function toggleGutterMenu(event, btnEl) {
+  event.stopPropagation();
+  const wrap = btnEl.closest(".sc-gutter-wrap");
+  if (!wrap) return;
+  const menu = wrap.querySelector(".sc-block-menu");
+  const isOpen = wrap.classList.contains("open");
+
+  closeAllGutterMenus();
+  if (isOpen) return;
+
+  wrap.classList.add("open");
+  if (menu) {
+    menu.classList.remove("hidden");
+    const rect = menu.getBoundingClientRect();
+    if (rect.bottom > window.innerHeight - 16) {
+      wrap.classList.add("flip-up");
+    }
+  }
+  btnEl.setAttribute("aria-expanded", "true");
+}
 
 function initCustomSelects() {
   ["jobLangSelect", "cfgProvider", "cfgModelSelect"].forEach((id) => {
@@ -164,10 +231,12 @@ async function fetchState() {
 }
 
 function applyBackendState(data) {
+  appState.serverVersion = data.server_version || null;
   if (data.config) appState.config = data.config;
   if (data.master_profile) appState.master_profile = data.master_profile;
   if (data.guidelines) appState.guidelines = data.guidelines;
   if (data.chat_history) appState.chat_history = data.chat_history;
+  if (data.speech) appState.speech = data.speech;
 
   updateConfigIndicator();
   renderChatMessages();
@@ -258,8 +327,44 @@ function updateToggleTopPanelLabel(isPanelVisible) {
   lbl.textContent = isPanelVisible ? "Recolher topo" : "Mostrar atalhos";
 }
 
+function sanitizeDisplayReply(rawText) {
+  let text = String(rawText || "").trim();
+  if (!text) return "";
+
+  const looksLikeCvJson = (s) =>
+    /"(?:header|updated_master_profile|updated_tailored_cv|section_order|contact_line_1|experiences)"\s*:/.test(s);
+
+  if (text.startsWith("{") && looksLikeCvJson(text)) {
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed && typeof parsed.reply === "string" && parsed.reply.trim()) {
+        text = parsed.reply.trim();
+      } else {
+        return "Pronto! Atualizei as informações diretamente no currículo ao lado.";
+      }
+    } catch (_) {
+      const m = text.match(/"reply"\s*:\s*"((?:\\.|[^"\\])*)/);
+      if (m && m[1]) {
+        text = m[1]
+          .replace(/\\n/g, "\n")
+          .replace(/\\"/g, '"')
+          .replace(/\\\\/g, "\\")
+          .trim();
+      } else {
+        return "Pronto! Atualizei as informações diretamente no currículo ao lado.";
+      }
+    }
+  }
+
+  text = text.replace(/```(?:json)?\s*([\s\S]*?)```/gi, (full, inner) =>
+    looksLikeCvJson(inner) ? "" : full
+  );
+
+  return text.trim() || "Pronto! Atualizei as informações diretamente no currículo ao lado.";
+}
+
 function formatAgentMarkdown(rawText) {
-  let safe = escapeHtml(rawText || "");
+  let safe = escapeHtml(sanitizeDisplayReply(rawText));
   safe = safe.replace(/^---$/gm, '<hr class="msg-divider" />');
   safe = safe.replace(/^#{1,4}\s+(.+)$/gm, '<h4 class="msg-heading">$1</h4>');
   safe = safe.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
@@ -291,7 +396,7 @@ function renderChatMessages() {
     let bodyHtml = "";
     if (appState.currentMode === "master_builder") {
       bodyHtml = `
-        <div class="msg-text">Olá, eu sou o agente CVForge. Estou configurado com a metodologia STAR + XYZ + Tech Stack por experiência (recomendada por Augusto Galego) para alta aprovação em ATS.</div>
+        <div class="msg-text">Olá, eu sou o agente CVForge. Estou configurado com a metodologia STAR + XYZ + Tech Stack por experiência para alta aprovação em ATS.</div>
         <div class="msg-text"><strong>Como você prefere começar a consolidar o seu Currículo Mestre?</strong></div>
         <div class="msg-steps">
           <div class="msg-step-row">
@@ -412,6 +517,53 @@ function formatObjectiveEduPeriod(raw) {
   return s;
 }
 
+function formatObjectivePeriod(raw) {
+  let s = cleanTextForDisplay(raw || "").trim();
+  if (!s) return "";
+
+  const monthsFull = {
+    jan: "Janeiro", janeiro: "Janeiro",
+    fev: "Fevereiro", feb: "Fevereiro", fevereiro: "Fevereiro",
+    mar: "Março", marco: "Março", "março": "Março",
+    abr: "Abril", apr: "Abril", abril: "Abril",
+    mai: "Maio", may: "Maio", maio: "Maio",
+    jun: "Junho", junho: "Junho",
+    jul: "Julho", julho: "Julho",
+    ago: "Agosto", aug: "Agosto", agosto: "Agosto",
+    set: "Setembro", sep: "Setembro", setembro: "Setembro",
+    out: "Outubro", oct: "Outubro", outubro: "Outubro",
+    nov: "Novembro", novembro: "Novembro",
+    dez: "Dezembro", dec: "Dezembro", dezembro: "Dezembro",
+  };
+
+  const expandToken = (token) => {
+    let t = token.trim();
+    if (/^(atual|atualmente|present|presente|current|hoje)$/i.test(t)) {
+      return "Presente";
+    }
+    const mmYyyy = t.match(/^(\d{1,2})\/(\d{4})$/);
+    if (mmYyyy) {
+      const idx = parseInt(mmYyyy[1], 10);
+      const byNum = [
+        "", "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+        "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro",
+      ];
+      if (idx >= 1 && idx <= 12) return `${byNum[idx]} ${mmYyyy[2]}`;
+    }
+    t = t.replace(/\b([A-Za-zÀ-ÿ]+)\.?[\s/de-]*(\d{4})\b/gi, (_, m, y) => {
+      const key = m.toLowerCase();
+      return `${monthsFull[key] || m} ${y}`;
+    });
+    return t;
+  };
+
+  if (/\s+[-–—]\s+/.test(s)) {
+    const parts = s.split(/\s+[-–—]\s+/);
+    return parts.map(expandToken).join(" - ");
+  }
+  return expandToken(s);
+}
+
 function getLayoutMetaFromCv(cv) {
   if (!cv || !Array.isArray(cv.raw_notes)) return {};
   const metaNote = cv.raw_notes.find((n) => typeof n === "string" && n.startsWith("__LAYOUT_META__:"));
@@ -475,64 +627,112 @@ function renderResumeSheet() {
     </header>
   `;
 
+  const sectionOrder = Array.isArray(cv.section_order) && cv.section_order.length > 0
+    ? cv.section_order
+    : ["summary", "experiences", "projects", "education"];
+
+  const exps = cv.experiences || [];
+  const projs = cv.projects || [];
+  const edus = cv.education || [];
+
+  const visibleSections = sectionOrder.filter((key) => {
+    if (key === "summary") return Boolean(summary.enabled);
+    if (key === "experiences") return exps.length > 0;
+    if (key === "projects") return projs.length > 0;
+    if (key === "education") return true;
+    return false;
+  });
+
+  const renderSectionGutter = (secKey, label) => {
+    const vIdx = visibleSections.indexOf(secKey);
+    const isFirst = vIdx <= 0;
+    const isLast = vIdx === -1 || vIdx >= visibleSections.length - 1;
+    return `
+      <div class="sc-gutter-wrap sc-gutter-section" contenteditable="false">
+        <button type="button" class="sc-gutter-btn" onclick="toggleGutterMenu(event, this)" title="Opções da seção ${label}" aria-label="Opções da seção ${label}" aria-haspopup="menu" aria-expanded="false">
+          ${ICONS.gripVertical}
+        </button>
+        <div class="sc-block-menu hidden" role="menu">
+          <div class="sc-menu-label">Seção : ${label}</div>
+          <button type="button" class="sc-menu-item" role="menuitem" ${isFirst ? "disabled" : ""} onclick="closeAllGutterMenus(); moveSection('${secKey}', -1)">
+            ${ICONS.arrowUp}<span>Mover seção p/ cima</span>
+          </button>
+          <button type="button" class="sc-menu-item" role="menuitem" ${isLast ? "disabled" : ""} onclick="closeAllGutterMenus(); moveSection('${secKey}', 1)">
+            ${ICONS.arrowDown}<span>Mover seção p/ baixo</span>
+          </button>
+        </div>
+      </div>
+    `;
+  };
+
+  const renderEntryGutter = (section, idx, total, itemLabel, allowBullets) => {
+    const isFirst = idx <= 0;
+    const isLast = idx >= total - 1;
+    const bulletBtn = allowBullets
+      ? `<button type="button" class="sc-menu-item" role="menuitem" onclick="closeAllGutterMenus(); addBulletToItem('${section}', ${idx})">
+           ${ICONS.plus}<span>Adicionar tópico (bullet)</span>
+         </button>`
+      : "";
+    return `
+      <div class="sc-gutter-wrap sc-gutter-entry" contenteditable="false">
+        <button type="button" class="sc-gutter-btn" onclick="toggleGutterMenu(event, this)" title="Ações deste item" aria-label="Ações de ${itemLabel}" aria-haspopup="menu" aria-expanded="false">
+          ${ICONS.gripVertical}
+        </button>
+        <div class="sc-block-menu hidden" role="menu">
+          <button type="button" class="sc-menu-item" role="menuitem" ${isFirst ? "disabled" : ""} onclick="closeAllGutterMenus(); moveItemInCv('${section}', ${idx}, -1)">
+            ${ICONS.arrowUp}<span>Subir posição</span>
+          </button>
+          <button type="button" class="sc-menu-item" role="menuitem" ${isLast ? "disabled" : ""} onclick="closeAllGutterMenus(); moveItemInCv('${section}', ${idx}, 1)">
+            ${ICONS.arrowDown}<span>Descer posição</span>
+          </button>
+          ${bulletBtn}
+          <div class="sc-menu-sep" role="separator"></div>
+          <button type="button" class="sc-menu-item danger" role="menuitem" onclick="closeAllGutterMenus(); removeItemFromCv('${section}', ${idx})">
+            ${ICONS.trash}<span>Remover ${itemLabel}</span>
+          </button>
+        </div>
+      </div>
+    `;
+  };
+
+  const sectionsHtmlMap = {};
+
   if (summary.enabled) {
-    html += `
+    sectionsHtmlMap["summary"] = `
       <section class="sc-section">
-        <div class="sc-section-title" style="display:flex;justify-content:space-between;align-items:center;">
+        <div class="sc-section-title">
+          ${renderSectionGutter("summary", "Resumo")}
           <span>RESUMO PROFISSIONAL</span>
-          <span class="sc-section-controls">
-            <button type="button" class="btn-mini-ctrl" onclick="moveSection('summary', -1)" title="Mover seção para cima">↑ Seção</button>
-            <button type="button" class="btn-mini-ctrl" onclick="moveSection('summary', 1)" title="Mover seção para baixo">↓ Seção</button>
-          </span>
         </div>
         <p contenteditable="true" data-field="summary.text">${escapeHtml(cleanTextForDisplay(summary.text || "Clique para editar seu resumo de 2 a 3 linhas focado no recrutador humano..."))}</p>
       </section>
     `;
   }
 
-  const sectionOrder = Array.isArray(cv.section_order) && cv.section_order.length > 0
-    ? cv.section_order
-    : ["summary", "experiences", "projects", "education"];
-
-  const sectionsHtmlMap = {};
-  if (summary.enabled) {
-    sectionsHtmlMap["summary"] = html.split("</header>")[1];
-    html = html.split("</header>")[0] + "</header>";
-  }
-
   /* EXPERIENCES */
-  const exps = cv.experiences || [];
   if (exps.length > 0) {
     let expHtml = `<section class="sc-section">
-      <div class="sc-section-title" style="display:flex;justify-content:space-between;align-items:center;">
+      <div class="sc-section-title">
+        ${renderSectionGutter("experiences", "Experiência")}
         <span>EXPERIÊNCIA</span>
-        <span class="sc-section-controls">
-          <button type="button" class="btn-mini-ctrl" onclick="moveSection('experiences', -1)" title="Mover seção para cima">↑ Seção</button>
-          <button type="button" class="btn-mini-ctrl" onclick="moveSection('experiences', 1)" title="Mover seção para baixo">↓ Seção</button>
-        </span>
       </div>`;
     exps.forEach((exp, idx) => {
       const bulletsHtml = (exp.bullets || [])
         .map(
           (b, bIdx) =>
-            `<li contenteditable="true" data-exp-idx="${idx}" data-bullet-idx="${bIdx}">${escapeHtml(cleanTextForDisplay(b))}</li>`
+            `<li class="sc-bullet-item"><span class="sc-bullet-text" contenteditable="true" data-exp-idx="${idx}" data-bullet-idx="${bIdx}" onkeydown="handleBulletKeydown(event, 'experiences', ${idx}, ${bIdx})">${escapeHtml(cleanTextForDisplay(b))}</span><span class="sc-bullet-actions" contenteditable="false"><button type="button" class="sc-bullet-del-btn" onclick="removeBulletFromItem('experiences', ${idx}, ${bIdx})" title="Remover este tópico (bullet)" aria-label="Remover este tópico">${ICONS.trash}</button></span></li>`
         )
         .join("");
       const techStr = (exp.tech_stack || []).join(", ");
       expHtml += `
         <div class="sc-entry">
-          <div class="sc-entry-controls">
-            <button type="button" class="btn-mini-ctrl" onclick="moveItemInCv('experiences', ${idx}, -1)" title="Subir experiência">↑</button>
-            <button type="button" class="btn-mini-ctrl" onclick="moveItemInCv('experiences', ${idx}, 1)" title="Descer experiência">↓</button>
-            <button type="button" class="btn-mini-ctrl" onclick="addBulletToItem('experiences', ${idx})" title="Adicionar bullet">+ Bullet</button>
-            <button type="button" class="btn-mini-ctrl" onclick="removeItemFromCv('experiences', ${idx})" title="Remover experiência" aria-label="Remover experiência">${ICONS.trash}</button>
-          </div>
+          ${renderEntryGutter("experiences", idx, exps.length, "experiência", true)}
           <div class="sc-entry-header">
             <div class="sc-entry-title">
               <span contenteditable="true" data-exp-idx="${idx}" data-exp-field="role">${escapeHtml(cleanTextForDisplay(exp.role))}</span> -
               <span contenteditable="true" data-exp-idx="${idx}" data-exp-field="company">${escapeHtml(cleanTextForDisplay(exp.company))}</span>
             </div>
-            <div class="sc-entry-period" contenteditable="true" data-exp-idx="${idx}" data-exp-field="period">${escapeHtml(cleanTextForDisplay(exp.period))}</div>
+            <div class="sc-entry-period" contenteditable="true" data-exp-idx="${idx}" data-exp-field="period">${escapeHtml(formatObjectivePeriod(exp.period))}</div>
           </div>
           <ul class="sc-bullets">${bulletsHtml}</ul>
           <div class="sc-tech-stack">
@@ -546,38 +746,29 @@ function renderResumeSheet() {
   }
 
   /* PROJECTS */
-  const projs = cv.projects || [];
   if (projs.length > 0) {
     let projHtml = `<section class="sc-section">
-      <div class="sc-section-title" style="display:flex;justify-content:space-between;align-items:center;">
+      <div class="sc-section-title">
+        ${renderSectionGutter("projects", "Projetos")}
         <span>PROJETOS</span>
-        <span class="sc-section-controls">
-          <button type="button" class="btn-mini-ctrl" onclick="moveSection('projects', -1)" title="Mover seção para cima">↑ Seção</button>
-          <button type="button" class="btn-mini-ctrl" onclick="moveSection('projects', 1)" title="Mover seção para baixo">↓ Seção</button>
-        </span>
       </div>`;
     projs.forEach((proj, idx) => {
       const bulletsHtml = (proj.bullets || [])
         .map(
           (b, bIdx) =>
-            `<li contenteditable="true" data-proj-idx="${idx}" data-bullet-idx="${bIdx}">${escapeHtml(cleanTextForDisplay(b))}</li>`
+            `<li class="sc-bullet-item"><span class="sc-bullet-text" contenteditable="true" data-proj-idx="${idx}" data-bullet-idx="${bIdx}" onkeydown="handleBulletKeydown(event, 'projects', ${idx}, ${bIdx})">${escapeHtml(cleanTextForDisplay(b))}</span><span class="sc-bullet-actions" contenteditable="false"><button type="button" class="sc-bullet-del-btn" onclick="removeBulletFromItem('projects', ${idx}, ${bIdx})" title="Remover este tópico (bullet)" aria-label="Remover este tópico">${ICONS.trash}</button></span></li>`
         )
         .join("");
       const techStr = (proj.tech_stack || []).join(", ");
       projHtml += `
         <div class="sc-entry">
-          <div class="sc-entry-controls">
-            <button type="button" class="btn-mini-ctrl" onclick="moveItemInCv('projects', ${idx}, -1)" title="Subir projeto">↑</button>
-            <button type="button" class="btn-mini-ctrl" onclick="moveItemInCv('projects', ${idx}, 1)" title="Descer projeto">↓</button>
-            <button type="button" class="btn-mini-ctrl" onclick="addBulletToItem('projects', ${idx})" title="Adicionar bullet">+ Bullet</button>
-            <button type="button" class="btn-mini-ctrl" onclick="removeItemFromCv('projects', ${idx})" title="Remover projeto" aria-label="Remover projeto">${ICONS.trash}</button>
-          </div>
+          ${renderEntryGutter("projects", idx, projs.length, "projeto", true)}
           <div class="sc-entry-header">
             <div class="sc-entry-title">
               <span contenteditable="true" data-proj-idx="${idx}" data-proj-field="name">${escapeHtml(cleanTextForDisplay(proj.name))}</span> -
               <span contenteditable="true" data-proj-idx="${idx}" data-proj-field="role_or_context">${escapeHtml(cleanTextForDisplay(proj.role_or_context))}</span>
             </div>
-            <div class="sc-entry-period" contenteditable="true" data-proj-idx="${idx}" data-proj-field="period">${escapeHtml(cleanTextForDisplay(proj.period))}</div>
+            <div class="sc-entry-period" contenteditable="true" data-proj-idx="${idx}" data-proj-field="period">${escapeHtml(formatObjectivePeriod(proj.period))}</div>
           </div>
           <ul class="sc-bullets">${bulletsHtml}</ul>
           <div class="sc-tech-stack">
@@ -591,23 +782,15 @@ function renderResumeSheet() {
   }
 
   /* EDUCATION & 1-LINE LANGUAGE */
-  const edus = cv.education || [];
   let eduHtml = `<section class="sc-section">
-    <div class="sc-section-title" style="display:flex;justify-content:space-between;align-items:center;">
+    <div class="sc-section-title">
+      ${renderSectionGutter("education", "Educação")}
       <span>EDUCAÇÃO</span>
-      <span class="sc-section-controls">
-        <button type="button" class="btn-mini-ctrl" onclick="moveSection('education', -1)" title="Mover seção para cima">↑ Seção</button>
-        <button type="button" class="btn-mini-ctrl" onclick="moveSection('education', 1)" title="Mover seção para baixo">↓ Seção</button>
-      </span>
     </div>`;
   edus.forEach((edu, idx) => {
     eduHtml += `
       <div class="sc-entry">
-        <div class="sc-entry-controls">
-          <button type="button" class="btn-mini-ctrl" onclick="moveItemInCv('education', ${idx}, -1)" title="Subir formação">↑</button>
-          <button type="button" class="btn-mini-ctrl" onclick="moveItemInCv('education', ${idx}, 1)" title="Descer formação">↓</button>
-          <button type="button" class="btn-mini-ctrl" onclick="removeItemFromCv('education', ${idx})" title="Remover formação" aria-label="Remover formação">${ICONS.trash}</button>
-        </div>
+        ${renderEntryGutter("education", idx, edus.length, "formação", false)}
         <div>
           <strong contenteditable="true" data-edu-idx="${idx}" data-edu-field="degree">${escapeHtml(cleanTextForDisplay(edu.degree))}</strong> -
           <span contenteditable="true" data-edu-idx="${idx}" data-edu-field="institution">${escapeHtml(cleanTextForDisplay(edu.institution))}</span> -
@@ -628,7 +811,9 @@ function renderResumeSheet() {
     }
   });
 
-  sheet.innerHTML = html;
+  sheet.innerHTML = `<div class="sc-sheet-content" id="cvSheetContent">${html}</div>`;
+  const activeLayout = getActiveLayoutSettings(cv);
+  applyLayoutSettingsToSheet(activeLayout);
 }
 
 /* COLLECT MANUAL EDITS FROM THE LIVE SHEET */
@@ -725,8 +910,10 @@ function collectSheetIntoCvObject() {
     cv.header.phone = newPhone;
   }
 
-  // Salva backup das linhas customizadas de cabeçalho e ordem de seções em raw_notes
-  // para garantir 100% de persistência mesmo se o servidor Python antigo não tiver sido reiniciado!
+  // Salva backup das linhas customizadas de cabeçalho, ordem de seções e layout da folha em raw_notes
+  const activeLayout = getCurrentSliderLayoutSettings();
+  cv.layout_settings = activeLayout;
+
   const notes = Array.isArray(cv.raw_notes)
     ? cv.raw_notes.filter((n) => typeof n === "string" && !n.startsWith("__LAYOUT_META__:"))
     : [];
@@ -736,6 +923,7 @@ function collectSheetIntoCvObject() {
         contact_line_1: cv.header.contact_line_1 || "",
         contact_line_2: cv.header.contact_line_2 || "",
         section_order: cv.section_order || ["summary", "experiences", "projects", "education"],
+        layout_settings: activeLayout,
       })
   );
   cv.raw_notes = notes;
@@ -743,7 +931,7 @@ function collectSheetIntoCvObject() {
   return cv;
 }
 
-async function saveManualEdits() {
+async function saveManualEdits(silent = false) {
   const updatedCv = collectSheetIntoCvObject();
   try {
     const res = await fetch("/api/profile", {
@@ -756,9 +944,13 @@ async function saveManualEdits() {
     });
     const data = await res.json();
     applyBackendState(data);
-    showToast("Alterações salvas na memória do agente.");
+    if (!silent) {
+      showToast("Alterações salvas na memória do agente.");
+    }
   } catch (err) {
-    showToast("Erro ao salvar edições: " + err.message);
+    if (!silent) {
+      showToast("Erro ao salvar edições: " + err.message);
+    }
   }
 }
 
@@ -786,7 +978,7 @@ function addManualItem(section) {
       id: "exp-" + Date.now(),
       role: "Novo Cargo",
       company: "Organização",
-      period: "Jan 2026 - Presente",
+      period: "Janeiro 2026 - Presente",
       bullets: [
         "Descreva o impacto atingido (X), medido por métrica/escala (Y), utilizando a tecnologia específica (Z).",
       ],
@@ -797,7 +989,7 @@ function addManualItem(section) {
       id: "proj-" + Date.now(),
       name: "Nome do Projeto",
       role_or_context: "Projeto Autoral",
-      period: "2026",
+      period: "Janeiro 2026 - Março 2026",
       bullets: [
         "Resolveu o problema X desenvolvendo a solução Y com as tecnologias Z.",
       ],
@@ -808,8 +1000,8 @@ function addManualItem(section) {
       id: "edu-" + Date.now(),
       degree: "Curso / Formação",
       institution: "Instituição",
-      period: "2026",
-      details: "Destaques: Estruturas de Dados, Algoritmos, Engenharia de Software",
+      period: "Julho 2028",
+      details: "Disciplinas Relevantes: Estruturas de Dados, Algoritmos, Engenharia de Software",
     });
   }
   if (appState.previewSource === "tailored" && appState.chat_history.active_tailored_cv) {
@@ -821,12 +1013,14 @@ function addManualItem(section) {
   saveManualEdits();
 }
 
-function addBulletToItem(section, idx) {
+async function addBulletToItem(section, idx) {
   const cv = collectSheetIntoCvObject();
+  let newBulletIdx = 0;
   if (cv[section] && cv[section][idx]) {
     cv[section][idx].bullets.push(
       "Novo bullet no padrão STAR/XYZ: Verbo de ação + resultado + tecnologia específica."
     );
+    newBulletIdx = cv[section][idx].bullets.length - 1;
   }
   if (appState.previewSource === "tailored" && appState.chat_history.active_tailored_cv) {
     appState.chat_history.active_tailored_cv = cv;
@@ -834,6 +1028,42 @@ function addBulletToItem(section, idx) {
     appState.master_profile = cv;
   }
   renderResumeSheet();
+  await saveManualEdits();
+  const attrPrefix = section === "experiences" ? "exp" : "proj";
+  const targetLi = document.querySelector(`[data-${attrPrefix}-idx="${idx}"][data-bullet-idx="${newBulletIdx}"]`);
+  if (targetLi) {
+    targetLi.focus();
+  }
+}
+
+async function removeBulletFromItem(section, idx, bulletIdx) {
+  const cv = collectSheetIntoCvObject();
+  if (cv[section] && cv[section][idx] && Array.isArray(cv[section][idx].bullets)) {
+    cv[section][idx].bullets.splice(bulletIdx, 1);
+  }
+  if (appState.previewSource === "tailored" && appState.chat_history.active_tailored_cv) {
+    appState.chat_history.active_tailored_cv = cv;
+  } else {
+    appState.master_profile = cv;
+  }
+  renderResumeSheet();
+  await saveManualEdits(true);
+  showToast("Tópico removido.");
+}
+
+function handleBulletKeydown(event, section, idx, bulletIdx) {
+  if (event.key === "Backspace" || event.key === "Delete") {
+    const textNow = (event.currentTarget.innerText || "").trim();
+    if (textNow.length === 0) {
+      event.preventDefault();
+      const prevIdx = Math.max(0, bulletIdx - 1);
+      removeBulletFromItem(section, idx, bulletIdx).then(() => {
+        const attrPrefix = section === "experiences" ? "exp" : "proj";
+        const prevEl = document.querySelector(`[data-${attrPrefix}-idx="${idx}"][data-bullet-idx="${prevIdx}"]`);
+        if (prevEl) prevEl.focus();
+      });
+    }
+  }
 }
 
 function removeItemFromCv(section, idx) {
@@ -874,13 +1104,27 @@ function moveSection(sectionKey, direction) {
   const order = Array.isArray(cv.section_order) && cv.section_order.length > 0
     ? [...cv.section_order]
     : ["summary", "experiences", "projects", "education"];
+
+  const isVisible = (k) => {
+    if (k === "summary") return Boolean(cv.summary && cv.summary.enabled);
+    if (k === "experiences") return Array.isArray(cv.experiences) && cv.experiences.length > 0;
+    if (k === "projects") return Array.isArray(cv.projects) && cv.projects.length > 0;
+    if (k === "education") return true;
+    return false;
+  };
+
   const idx = order.indexOf(sectionKey);
   if (idx === -1) return;
-  const newIdx = idx + direction;
-  if (newIdx < 0 || newIdx >= order.length) return;
+
+  let targetIdx = idx + direction;
+  while (targetIdx >= 0 && targetIdx < order.length && !isVisible(order[targetIdx])) {
+    targetIdx += direction;
+  }
+  if (targetIdx < 0 || targetIdx >= order.length) return;
+
   const temp = order[idx];
-  order[idx] = order[newIdx];
-  order[newIdx] = temp;
+  order[idx] = order[targetIdx];
+  order[targetIdx] = temp;
   cv.section_order = order;
 
   if (appState.previewSource === "tailored" && appState.chat_history.active_tailored_cv) {
@@ -892,17 +1136,421 @@ function moveSection(sectionKey, direction) {
   saveManualEdits();
 }
 
+/* COMPOSER EXPAND & AUTO-RESIZE */
+let composerPinnedHeight = null;
+
+function autoResizeChatInput() {
+  const input = document.getElementById("chatInput");
+  if (!input || composerPinnedHeight !== null) return;
+  input.style.height = "auto";
+  const maxAuto = Math.min(280, Math.floor(window.innerHeight * 0.45));
+  input.style.height = Math.max(56, Math.min(input.scrollHeight, maxAuto)) + "px";
+}
+
+function toggleExpandComposer() {
+  const input = document.getElementById("chatInput");
+  const btn = document.getElementById("btnExpandComposer");
+  if (!input) return;
+
+  if (composerPinnedHeight !== null) {
+    composerPinnedHeight = null;
+    input.style.height = "56px";
+    autoResizeChatInput();
+    if (btn) btn.classList.remove("active");
+  } else {
+    composerPinnedHeight = Math.min(320, Math.floor(window.innerHeight * 0.48));
+    input.style.height = composerPinnedHeight + "px";
+    if (btn) btn.classList.add("active");
+  }
+  input.focus();
+}
+
+function initComposerResize() {
+  const handle = document.getElementById("composerResizeHandle");
+  const input = document.getElementById("chatInput");
+  if (!handle || !input) return;
+
+  let startY = 0;
+  let startH = 0;
+
+  const onMouseMove = (e) => {
+    const deltaY = startY - e.clientY;
+    const maxH = Math.floor(window.innerHeight * 0.6);
+    const nextH = Math.max(56, Math.min(maxH, startH + deltaY));
+    composerPinnedHeight = nextH > 64 ? nextH : null;
+    input.style.height = nextH + "px";
+  };
+
+  const onMouseUp = () => {
+    document.removeEventListener("mousemove", onMouseMove);
+    document.removeEventListener("mouseup", onMouseUp);
+    document.body.style.userSelect = "";
+    document.body.style.cursor = "";
+  };
+
+  handle.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    startY = e.clientY;
+    startH = input.getBoundingClientRect().height;
+    document.body.style.userSelect = "none";
+    document.body.style.cursor = "ns-resize";
+    document.addEventListener("mousemove", onMouseMove);
+    document.addEventListener("mouseup", onMouseUp);
+  });
+}
+
 /* SENDING MESSAGES & FILES TO THE AGENT */
 function handleChatKeydown(e) {
+  if (voiceState.isRecording) {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      confirmVoiceRecording();
+    }
+    return;
+  }
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
     sendChatMessage();
   }
 }
 
+/* OFFLINE VOICE RECORDING & TRANSCRIPTION (FASTER-WHISPER) */
+const voiceState = {
+  isRecording: false,
+  isTranscribing: false,
+  discardOnStop: false,
+  mediaRecorder: null,
+  mediaStream: null,
+  audioChunks: [],
+  mimeType: "audio/webm",
+  audioContext: null,
+  analyser: null,
+  rafId: null,
+  timerId: null,
+  startedAt: 0,
+};
+
+function pickSupportedAudioMime() {
+  if (typeof MediaRecorder === "undefined") return "";
+  const candidates = [
+    "audio/webm;codecs=opus",
+    "audio/webm",
+    "audio/ogg;codecs=opus",
+    "audio/ogg",
+    "audio/mp4",
+  ];
+  for (const mime of candidates) {
+    try {
+      if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(mime)) {
+        return mime;
+      }
+    } catch (_) {
+      // ignore unsupported check
+    }
+  }
+  return "";
+}
+
+function formatVoiceDuration(sec) {
+  const mins = String(Math.floor(sec / 60)).padStart(2, "0");
+  const secs = String(sec % 60).padStart(2, "0");
+  return `${mins}:${secs}`;
+}
+
+function stopVoiceMeterAndStream() {
+  if (voiceState.rafId) {
+    cancelAnimationFrame(voiceState.rafId);
+    voiceState.rafId = null;
+  }
+  if (voiceState.timerId) {
+    clearInterval(voiceState.timerId);
+    voiceState.timerId = null;
+  }
+  if (voiceState.audioContext) {
+    try {
+      voiceState.audioContext.close();
+    } catch (_) {}
+    voiceState.audioContext = null;
+    voiceState.analyser = null;
+  }
+  if (voiceState.mediaStream) {
+    voiceState.mediaStream.getTracks().forEach((track) => track.stop());
+    voiceState.mediaStream = null;
+  }
+  const bars = document.querySelectorAll("#voiceBars .voice-bar");
+  bars.forEach((bar) => {
+    bar.style.height = "4px";
+    bar.style.opacity = "0.75";
+  });
+}
+
+function resetVoiceComposerUi() {
+  const box = document.getElementById("composerBox");
+  const bar = document.getElementById("voiceRecorderBar");
+  const actions = document.getElementById("composerActions");
+  const cancelBtn = document.getElementById("btnVoiceCancel");
+  const confirmBtn = document.getElementById("btnVoiceConfirm");
+  const confirmText = document.getElementById("voiceConfirmText");
+  const statusLabel = document.getElementById("voiceStatusLabel");
+  const timerEl = document.getElementById("voiceTimer");
+
+  if (box) box.classList.remove("is-recording");
+  if (bar) {
+    bar.classList.add("hidden");
+    bar.classList.remove("is-transcribing");
+    bar.removeAttribute("aria-busy");
+  }
+  if (actions) actions.classList.remove("hidden");
+  if (cancelBtn) cancelBtn.disabled = false;
+  if (confirmBtn) confirmBtn.disabled = false;
+  if (confirmText) confirmText.textContent = "Transcrever";
+  if (statusLabel) statusLabel.textContent = "Gravando";
+  if (timerEl) {
+    timerEl.textContent = "00:00";
+    timerEl.classList.remove("hidden");
+  }
+}
+
+function startLiveAudioVisualizer(stream) {
+  const prefersReduced =
+    window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (prefersReduced) return;
+
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return;
+
+  try {
+    const ctx = new AudioCtx();
+    const source = ctx.createMediaStreamSource(stream);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 64;
+    analyser.smoothingTimeConstant = 0.72;
+    source.connect(analyser);
+
+    voiceState.audioContext = ctx;
+    voiceState.analyser = analyser;
+
+    const bars = Array.from(document.querySelectorAll("#voiceBars .voice-bar"));
+    const freqData = new Uint8Array(analyser.frequencyBinCount);
+
+    const tick = () => {
+      if (!voiceState.isRecording || !voiceState.analyser) return;
+      voiceState.analyser.getByteFrequencyData(freqData);
+      for (let i = 0; i < bars.length; i++) {
+        const idx = Math.min(freqData.length - 1, i + 1);
+        const val = freqData[idx] / 255;
+        const heightPx = Math.max(4, Math.round(4 + val * 16));
+        bars[i].style.height = `${heightPx}px`;
+        bars[i].style.opacity = String((0.45 + val * 0.55).toFixed(2));
+      }
+      voiceState.rafId = requestAnimationFrame(tick);
+    };
+    voiceState.rafId = requestAnimationFrame(tick);
+  } catch (_) {
+    // Visualizer is optional; recording still proceeds
+  }
+}
+
+async function startVoiceRecording() {
+  if (voiceState.isRecording || voiceState.isTranscribing) return;
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
+    showToast("Seu navegador não suporta gravação de áudio (MediaRecorder).");
+    return;
+  }
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+    });
+
+    const chosenMime = pickSupportedAudioMime();
+    const recorder = chosenMime
+      ? new MediaRecorder(stream, { mimeType: chosenMime })
+      : new MediaRecorder(stream);
+
+    voiceState.mediaStream = stream;
+    voiceState.mediaRecorder = recorder;
+    voiceState.audioChunks = [];
+    voiceState.mimeType = recorder.mimeType || chosenMime || "audio/webm";
+    voiceState.discardOnStop = false;
+    voiceState.isRecording = true;
+    voiceState.startedAt = Date.now();
+
+    recorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) {
+        voiceState.audioChunks.push(ev.data);
+      }
+    };
+
+    recorder.onstop = async () => {
+      const shouldDiscard = voiceState.discardOnStop;
+      const chunks = voiceState.audioChunks.slice();
+      const mimeType = voiceState.mimeType;
+
+      voiceState.mediaRecorder = null;
+      voiceState.audioChunks = [];
+      voiceState.isRecording = false;
+      stopVoiceMeterAndStream();
+
+      if (shouldDiscard) {
+        resetVoiceComposerUi();
+        return;
+      }
+
+      const blob = new Blob(chunks, { type: mimeType });
+      await submitAudioForTranscription(blob, mimeType);
+    };
+
+    recorder.start(200);
+
+    const box = document.getElementById("composerBox");
+    const bar = document.getElementById("voiceRecorderBar");
+    const actions = document.getElementById("composerActions");
+    const timerEl = document.getElementById("voiceTimer");
+    const confirmBtn = document.getElementById("btnVoiceConfirm");
+
+    if (box) box.classList.add("is-recording");
+    if (actions) actions.classList.add("hidden");
+    if (bar) bar.classList.remove("hidden");
+    if (timerEl) timerEl.textContent = "00:00";
+
+    voiceState.timerId = setInterval(() => {
+      const elapsed = Math.floor((Date.now() - voiceState.startedAt) / 1000);
+      if (timerEl) timerEl.textContent = formatVoiceDuration(elapsed);
+    }, 500);
+
+    startLiveAudioVisualizer(stream);
+    if (confirmBtn) confirmBtn.focus();
+  } catch (err) {
+    stopVoiceMeterAndStream();
+    resetVoiceComposerUi();
+    const msg =
+      err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")
+        ? "Permissão do microfone negada. Libere o acesso ao microfone no navegador."
+        : err && err.name === "NotFoundError"
+        ? "Nenhum microfone foi encontrado neste dispositivo."
+        : "Não foi possível acessar o microfone: " + (err ? err.message : "erro desconhecido");
+    showToast(msg);
+  }
+}
+
+function cancelVoiceRecording() {
+  if (!voiceState.isRecording || voiceState.isTranscribing) return;
+  voiceState.discardOnStop = true;
+  if (voiceState.mediaRecorder && voiceState.mediaRecorder.state !== "inactive") {
+    voiceState.mediaRecorder.stop();
+  } else {
+    voiceState.isRecording = false;
+    stopVoiceMeterAndStream();
+    resetVoiceComposerUi();
+  }
+}
+
+function confirmVoiceRecording() {
+  if (!voiceState.isRecording || voiceState.isTranscribing) return;
+  voiceState.discardOnStop = false;
+  if (voiceState.mediaRecorder && voiceState.mediaRecorder.state !== "inactive") {
+    voiceState.mediaRecorder.stop();
+  }
+}
+
+function insertTranscriptIntoChatInput(transcript) {
+  const input = document.getElementById("chatInput");
+  if (!input || !transcript) return;
+
+  const start = typeof input.selectionStart === "number" ? input.selectionStart : input.value.length;
+  const end = typeof input.selectionEnd === "number" ? input.selectionEnd : input.value.length;
+  const before = input.value.slice(0, start);
+  const after = input.value.slice(end);
+  const needsLeadingSpace = before.length > 0 && !/\s$/.test(before);
+  const needsTrailingSpace = after.length > 0 && !/^\s/.test(after);
+  const insertion = `${needsLeadingSpace ? " " : ""}${transcript}${needsTrailingSpace ? " " : ""}`;
+
+  input.value = before + insertion + after;
+  const caretPos = before.length + insertion.length;
+  autoResizeChatInput();
+  input.focus();
+  try {
+    input.setSelectionRange(caretPos, caretPos);
+  } catch (_) {}
+}
+
+async function submitAudioForTranscription(blob, mimeType) {
+  if (!blob || blob.size < 256) {
+    resetVoiceComposerUi();
+    showToast("Áudio muito curto. Fale um pouco mais perto do microfone.");
+    return;
+  }
+
+  voiceState.isTranscribing = true;
+  const bar = document.getElementById("voiceRecorderBar");
+  const statusLabel = document.getElementById("voiceStatusLabel");
+  const timerEl = document.getElementById("voiceTimer");
+  const cancelBtn = document.getElementById("btnVoiceCancel");
+  const confirmBtn = document.getElementById("btnVoiceConfirm");
+  const confirmText = document.getElementById("voiceConfirmText");
+
+  if (bar) {
+    bar.classList.add("is-transcribing");
+    bar.setAttribute("aria-busy", "true");
+  }
+  if (statusLabel) {
+    statusLabel.textContent = "Transcrevendo...";
+  }
+  if (timerEl) timerEl.classList.add("hidden");
+  if (cancelBtn) cancelBtn.disabled = true;
+  if (confirmBtn) confirmBtn.disabled = true;
+  if (confirmText) confirmText.textContent = "Aguarde...";
+
+  try {
+    const res = await fetch("/api/transcribe?lang=pt", {
+      method: "POST",
+      headers: {
+        "Content-Type": mimeType || "audio/webm",
+      },
+      body: blob,
+    });
+    const rawBody = await res.text();
+    let data = null;
+    try {
+      data = JSON.parse(rawBody);
+    } catch (_) {
+      throw new Error(
+        "O servidor em segundo plano ainda era da versão anterior. Reinicie o CVForge (./run_cvforge.sh) e tente novamente."
+      );
+    }
+    if (!res.ok || data.error) {
+      throw new Error(data.error || "Falha ao transcrever o áudio localmente.");
+    }
+    if (appState.speech) {
+      appState.speech.model_cached = true;
+    }
+    const text = String(data.text || "").trim();
+    resetVoiceComposerUi();
+    if (!text) {
+      showToast("Nenhuma fala foi detectada na gravação.");
+      const input = document.getElementById("chatInput");
+      if (input) input.focus();
+      return;
+    }
+    insertTranscriptIntoChatInput(text);
+  } catch (err) {
+    resetVoiceComposerUi();
+    showToast(err.message || "Erro ao transcrever o áudio.");
+  } finally {
+    voiceState.isTranscribing = false;
+  }
+}
+
 function prefillChat(text) {
   const input = document.getElementById("chatInput");
   input.value = text;
+  autoResizeChatInput();
   input.focus();
 }
 
@@ -984,6 +1632,9 @@ async function sendChatMessage() {
   const text = input.value.trim();
   if (!text && !appState.pendingAttachment) return;
   input.value = "";
+  if (composerPinnedHeight === null) {
+    input.style.height = "56px";
+  }
   await sendTurnToAgent(appState.currentMode, text || "Analise o arquivo anexado.");
 }
 
@@ -1116,8 +1767,339 @@ async function resetEverythingToZero() {
   }
 }
 
+/* ==========================================================================
+   REAL-TIME A4 PAGE METER, SHEET LAYOUT SLIDERS & SMART 1-PAGE AUTO-FIT
+   ========================================================================== */
+const DEFAULT_LAYOUT_SETTINGS = {
+  font_pt: 10.0,
+  margin_y_mm: 14.0,
+  margin_x_mm: 16.0,
+  line_spacing: 1.38,
+};
+
+function clampLayoutSettings(raw) {
+  const src = raw && typeof raw === "object" ? raw : {};
+  const num = (v, fb) => {
+    const n = parseFloat(v);
+    return Number.isFinite(n) ? n : fb;
+  };
+  return {
+    font_pt: Math.round(Math.max(8.4, Math.min(11.2, num(src.font_pt, DEFAULT_LAYOUT_SETTINGS.font_pt))) * 10) / 10,
+    margin_y_mm: Math.round(Math.max(7.0, Math.min(22.0, num(src.margin_y_mm, DEFAULT_LAYOUT_SETTINGS.margin_y_mm))) * 2) / 2,
+    margin_x_mm: Math.round(Math.max(8.0, Math.min(24.0, num(src.margin_x_mm, DEFAULT_LAYOUT_SETTINGS.margin_x_mm))) * 2) / 2,
+    line_spacing: Math.round(Math.max(1.15, Math.min(1.50, num(src.line_spacing, DEFAULT_LAYOUT_SETTINGS.line_spacing))) * 100) / 100,
+  };
+}
+
+function getActiveLayoutSettings(cv) {
+  if (cv && cv.layout_settings && typeof cv.layout_settings === "object") {
+    return clampLayoutSettings(cv.layout_settings);
+  }
+  const meta = getLayoutMetaFromCv(cv);
+  if (meta && meta.layout_settings) {
+    return clampLayoutSettings(meta.layout_settings);
+  }
+  return { ...DEFAULT_LAYOUT_SETTINGS };
+}
+
+function getCurrentSliderLayoutSettings() {
+  const fEl = document.getElementById("sliderFontPt");
+  const myEl = document.getElementById("sliderMarginY");
+  const mxEl = document.getElementById("sliderMarginX");
+  const lsEl = document.getElementById("sliderLineSpacing");
+  if (!fEl || !myEl || !mxEl || !lsEl) {
+    return getActiveLayoutSettings(getActiveCvObject());
+  }
+  return clampLayoutSettings({
+    font_pt: fEl.value,
+    margin_y_mm: myEl.value,
+    margin_x_mm: mxEl.value,
+    line_spacing: lsEl.value,
+  });
+}
+
+function applyLayoutSettingsToSheet(rawSettings) {
+  const settings = clampLayoutSettings(rawSettings);
+  const sheet = document.getElementById("cvPaperSheet");
+  if (sheet) {
+    const fScale = settings.font_pt / 10.0;
+    const gapScale = Math.max(0.55, Math.min(1.30, 1.0 - (1.38 - settings.line_spacing) * 1.6));
+    sheet.style.setProperty("--cv-font-scale", fScale.toFixed(4));
+    sheet.style.setProperty("--cv-margin-y", `${settings.margin_y_mm}mm`);
+    sheet.style.setProperty("--cv-margin-x", `${settings.margin_x_mm}mm`);
+    sheet.style.setProperty("--cv-line-height", settings.line_spacing.toFixed(2));
+    sheet.style.setProperty("--cv-gap-scale", gapScale.toFixed(4));
+  }
+
+  const fEl = document.getElementById("sliderFontPt");
+  const myEl = document.getElementById("sliderMarginY");
+  const mxEl = document.getElementById("sliderMarginX");
+  const lsEl = document.getElementById("sliderLineSpacing");
+  if (fEl) fEl.value = settings.font_pt;
+  if (myEl) myEl.value = settings.margin_y_mm;
+  if (mxEl) mxEl.value = settings.margin_x_mm;
+  if (lsEl) lsEl.value = settings.line_spacing;
+
+  const vf = document.getElementById("valFontPt");
+  const vmy = document.getElementById("valMarginY");
+  const vmx = document.getElementById("valMarginX");
+  const vls = document.getElementById("valLineSpacing");
+  if (vf) vf.textContent = `${settings.font_pt.toFixed(1)} pt`;
+  if (vmy) vmy.textContent = `${settings.margin_y_mm} mm`;
+  if (vmx) vmx.textContent = `${settings.margin_x_mm} mm`;
+  if (vls) vls.textContent = `${settings.line_spacing.toFixed(2)}x`;
+
+  const cv = getActiveCvObject();
+  if (cv) {
+    cv.layout_settings = settings;
+  }
+
+  fitPaperStageToPane();
+  updatePageFitMeter();
+}
+
+function fitPaperStageToPane() {
+  const scrollEl = document.getElementById("paperScroll");
+  const stageEl = document.getElementById("paperStage");
+  const sheetEl = document.getElementById("cvPaperSheet");
+  if (!scrollEl || !stageEl || !sheetEl) return;
+
+  const availW = scrollEl.clientWidth - 48;
+  stageEl.style.zoom = "1";
+  const naturalW = sheetEl.offsetWidth || 794;
+  if (availW > 200 && availW < naturalW) {
+    const z = Math.max(0.38, Math.min(1, availW / naturalW));
+    stageEl.style.zoom = z.toFixed(3);
+  }
+}
+
+function measureSheetOverflow() {
+  const sheet = document.getElementById("cvPaperSheet");
+  const content = document.getElementById("cvSheetContent");
+  const ruler = document.getElementById("a4PageRuler");
+  if (!sheet || !ruler) {
+    return { fitsOnePage: true, usedPx: 0, pagePx: 1122, percent: 0, overflowPx: 0, overflowMm: 0, pages: 1 };
+  }
+
+  const pagePx = ruler.offsetHeight || 1122.5;
+  const cs = window.getComputedStyle(sheet);
+  const padTop = parseFloat(cs.paddingTop) || 0;
+  const padBottom = parseFloat(cs.paddingBottom) || 0;
+  const usedPx = content ? content.offsetHeight + padTop + padBottom : sheet.scrollHeight;
+  const overflowPx = usedPx - pagePx;
+  const fitsOnePage = overflowPx <= 1.5;
+  const percent = Math.max(1, Math.round((usedPx / pagePx) * 100));
+  const overflowMm = fitsOnePage ? 0 : Math.max(1, Math.round((overflowPx / pagePx) * 297));
+  const pages = fitsOnePage ? 1 : Math.max(2, Math.ceil((usedPx - 1.5) / pagePx));
+
+  return { fitsOnePage, usedPx, pagePx, percent, overflowPx, overflowMm, pages };
+}
+
+function updatePageFitMeter() {
+  const m = measureSheetOverflow();
+  const badge = document.getElementById("pageFitBadge");
+  const badgeText = document.getElementById("pageFitText");
+  const popStatus = document.getElementById("layoutPopoverStatus");
+  const guide = document.getElementById("pageBreakGuide");
+  const guideLabel = document.getElementById("pageBreakLabel");
+  const shade = document.getElementById("pageOverflowShade");
+
+  if (m.fitsOnePage) {
+    if (badge) badge.classList.remove("is-overflow");
+    if (badgeText) badgeText.textContent = `1 pág · ${m.percent}%`;
+    if (popStatus) {
+      popStatus.classList.remove("is-overflow");
+      popStatus.textContent = `Cabe em 1 pág (${m.percent}%)`;
+    }
+    if (guide) guide.classList.add("hidden");
+    if (shade) shade.classList.add("hidden");
+  } else {
+    if (badge) badge.classList.add("is-overflow");
+    if (badgeText) badgeText.textContent = `${m.pages} págs · +${m.overflowMm}mm`;
+    if (popStatus) {
+      popStatus.classList.add("is-overflow");
+      popStatus.textContent = `Passando +${m.overflowMm} mm (${m.pages} págs)`;
+    }
+    if (guide) guide.classList.remove("hidden");
+    if (shade) shade.classList.remove("hidden");
+    if (guideLabel) {
+      guideLabel.textContent = `Fim da Página 1 (297 mm) · +${m.overflowMm} mm na Página 2`;
+    }
+  }
+}
+
+function initSheetPageObserver() {
+  const sheet = document.getElementById("cvPaperSheet");
+  const scrollEl = document.getElementById("paperScroll");
+  if (sheet) {
+    sheet.addEventListener("input", () => {
+      updatePageFitMeter();
+    });
+  }
+  if (typeof ResizeObserver !== "undefined") {
+    const ro = new ResizeObserver(() => {
+      fitPaperStageToPane();
+      updatePageFitMeter();
+    });
+    if (scrollEl) ro.observe(scrollEl);
+    if (sheet) ro.observe(sheet);
+  } else {
+    window.addEventListener("resize", () => {
+      fitPaperStageToPane();
+      updatePageFitMeter();
+    });
+  }
+}
+
+function toggleLayoutPopover(event) {
+  if (event) event.stopPropagation();
+  const pop = document.getElementById("layoutPopover");
+  const btn = document.getElementById("btnPageLayout");
+  if (!pop) return;
+  const isHidden = pop.classList.contains("hidden");
+  if (isHidden) {
+    pop.classList.remove("hidden");
+    if (btn) btn.setAttribute("aria-expanded", "true");
+    updatePageFitMeter();
+  } else {
+    closeLayoutPopover();
+  }
+}
+
+function closeLayoutPopover() {
+  const pop = document.getElementById("layoutPopover");
+  const btn = document.getElementById("btnPageLayout");
+  if (pop) pop.classList.add("hidden");
+  if (btn) btn.setAttribute("aria-expanded", "false");
+}
+
+function onLayoutSliderInput() {
+  const s = getCurrentSliderLayoutSettings();
+  applyLayoutSettingsToSheet(s);
+}
+
+let layoutCommitTimer = null;
+function onLayoutSliderCommit() {
+  const s = getCurrentSliderLayoutSettings();
+  applyLayoutSettingsToSheet(s);
+  clearTimeout(layoutCommitTimer);
+  layoutCommitTimer = setTimeout(() => {
+    saveManualEdits(true);
+  }, 220);
+}
+
+async function resetLayoutSettings() {
+  applyLayoutSettingsToSheet(DEFAULT_LAYOUT_SETTINGS);
+  await saveManualEdits(true);
+  showToast("Bordas, fonte e espaçamento restaurados para o padrão.");
+}
+
+async function autoFitSheetToOnePage(silentToast = false) {
+  const initial = measureSheetOverflow();
+  if (initial.fitsOnePage) {
+    if (!silentToast) showToast("O currículo já cabe perfeitamente dentro de 1 página!");
+    return true;
+  }
+
+  const cur = getCurrentSliderLayoutSettings();
+  const candidates = [];
+
+  // Fase 1: Ajusta primeiro bordas e espaçamento mantendo a fonte atual intacta
+  for (let step = 1; step <= 8; step++) {
+    const t = step / 8;
+    candidates.push({
+      font_pt: cur.font_pt,
+      margin_y_mm: Math.min(cur.margin_y_mm, 14 - t * 5),
+      margin_x_mm: Math.min(cur.margin_x_mm, 16 - t * 5),
+      line_spacing: Math.min(cur.line_spacing, 1.38 - t * 0.16),
+    });
+  }
+
+  // Fase 2: Reduz gradualmente a fonte em 0.1pt combinada com margens e entrelinha enxutas
+  const startFont = Math.min(cur.font_pt, 10.0);
+  for (let f = startFont - 0.1; f >= 8.4 - 0.001; f -= 0.1) {
+    const progress = (startFont - f) / Math.max(0.2, startFont - 8.4);
+    candidates.push({
+      font_pt: f,
+      margin_y_mm: 9.5 - progress * 2.5,
+      margin_x_mm: 11.5 - progress * 3.5,
+      line_spacing: 1.24 - progress * 0.09,
+    });
+  }
+
+  let fittedSettings = null;
+  for (const cand of candidates) {
+    applyLayoutSettingsToSheet(cand);
+    const m = measureSheetOverflow();
+    if (m.usedPx <= m.pagePx - 2) {
+      fittedSettings = getCurrentSliderLayoutSettings();
+      break;
+    }
+  }
+
+  await saveManualEdits(true);
+
+  if (fittedSettings) {
+    if (!silentToast) {
+      showToast(
+        `Encaixado em 1 página (${fittedSettings.font_pt.toFixed(1)} pt · bordas ${fittedSettings.margin_y_mm}/${fittedSettings.margin_x_mm} mm).`
+      );
+    }
+    return true;
+  }
+
+  const rem = measureSheetOverflow();
+  if (!silentToast) {
+    showToast(
+      `Ajustado ao mínimo legível, mas ainda restam +${rem.overflowMm} mm. Enxugue alguns bullets para caber em 1 página.`
+    );
+  }
+  return false;
+}
+
+function openOverflowDownloadModal(metrics) {
+  const modal = document.getElementById("overflowDownloadModal");
+  const desc = document.getElementById("overflowModalDesc");
+  if (desc && metrics) {
+    desc.innerHTML =
+      `O conteúdo atual ultrapassa o limite de 1 folha A4 em <strong>+${metrics.overflowMm} mm</strong> (ocupando <strong>${metrics.percent}%</strong> · <strong>${metrics.pages} páginas</strong>). ` +
+      `Você pode encaixar automaticamente em 1 página antes de gerar ou baixar com ${metrics.pages} páginas mesmo assim.`;
+  }
+  if (modal) modal.classList.remove("hidden");
+}
+
+function closeOverflowDownloadModal() {
+  const modal = document.getElementById("overflowDownloadModal");
+  if (modal) modal.classList.add("hidden");
+}
+
+async function confirmOverflowDownload(shouldAutoFit) {
+  closeOverflowDownloadModal();
+  if (shouldAutoFit) {
+    await autoFitSheetToOnePage(true);
+    const mAfter = measureSheetOverflow();
+    await performPdfDownload(mAfter.fitsOnePage);
+  } else {
+    await performPdfDownload(false);
+  }
+}
+
 /* EXPORT ATS PDF */
 async function exportAtsPdf() {
+  if (!appState.serverVersion) {
+    showToast(
+      "Servidor local desatualizado em segundo plano! Abra o terminal e rode ./run_cvforge.sh (ou clique no ícone do app) para ativar o novo motor de PDF."
+    );
+  }
+  const m = measureSheetOverflow();
+  if (!m.fitsOnePage) {
+    openOverflowDownloadModal(m);
+    return;
+  }
+  await performPdfDownload(true);
+}
+
+async function performPdfDownload(singlePageFlag) {
   const btn = document.getElementById("btnDownloadPdf");
   btn.disabled = true;
   btn.innerHTML = `<span>Gerando PDF...</span>`;
@@ -1131,7 +2113,7 @@ async function exportAtsPdf() {
     const res = await fetch("/api/export/pdf", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ cv: currentCv, lang: lang }),
+      body: JSON.stringify({ cv: currentCv, lang: lang, single_page: Boolean(singlePageFlag) }),
     });
     if (!res.ok) {
       const errData = await res.json();
@@ -1149,7 +2131,7 @@ async function exportAtsPdf() {
     a.click();
     a.remove();
     window.URL.revokeObjectURL(url);
-    showToast("Currículo em PDF baixado com sucesso.");
+    showToast(singlePageFlag ? "PDF de 1 página baixado com sucesso." : "Currículo em PDF baixado com sucesso.");
   } catch (err) {
     showToast("Aviso PDF: " + err.message);
   } finally {

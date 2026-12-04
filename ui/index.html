@@ -24,10 +24,7 @@
           <path d="M194 30L202 52L224 60L202 68L194 90L186 68L164 60L186 52L194 30Z" fill="#F59E0B"/>
         </svg>
       </div>
-      <div class="brand-copy">
-        <div class="brand-title">CVForge</div>
-        <div class="brand-subtitle">Padrão STAR + XYZ + Tech Stack</div>
-      </div>
+      <div class="brand-title">CVForge</div>
     </div>
 
     <nav class="mode-tabs" aria-label="Modos do Agente">
@@ -255,27 +252,73 @@
 
         <!-- UNIFIED CHAT COMPOSER (FIGMA TELA 1) -->
         <div class="composer-wrap">
-          <div class="composer-box">
+          <div class="composer-box" id="composerBox">
+            <div class="composer-resize-handle" id="composerResizeHandle" title="Arraste para cima ou para baixo para ajustar o tamanho do campo de escrita" aria-hidden="true">
+              <span class="composer-resize-grip"></span>
+            </div>
             <label for="chatInput" class="sr-only">Mensagem para o agente CVForge</label>
             <textarea
               id="chatInput"
               rows="2"
               placeholder="Responda às perguntas do agente, cole seu currículo antigo ou conte sobre uma experiência..."
               onkeydown="handleChatKeydown(event)"
+              oninput="autoResizeChatInput()"
             ></textarea>
-            <div class="composer-actions">
-              <label class="btn-attach" for="chatFileAttachment" title="Anexar PDF ou Imagem de Currículo" aria-label="Anexar PDF ou Imagem de Currículo" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();document.getElementById('chatFileAttachment').click();}">
-                <svg class="icon-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
-                </svg>
-                <input type="file" id="chatFileAttachment" accept=".pdf,image/*" hidden onchange="handleChatFileSelect(event)" />
-              </label>
-              <button type="button" class="btn-send" id="btnSendChat" onclick="sendChatMessage()">
-                <svg class="icon-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>
-                </svg>
-                <span>Enviar</span>
-              </button>
+            <div class="voice-recorder-bar hidden" id="voiceRecorderBar" role="region" aria-label="Gravador de voz" aria-live="polite">
+              <div class="voice-status-group">
+                <span class="voice-rec-dot" id="voiceRecDot" aria-hidden="true"></span>
+                <span class="voice-status-label" id="voiceStatusLabel">Gravando</span>
+                <span class="voice-timer" id="voiceTimer">00:00</span>
+              </div>
+              <div class="voice-bars" id="voiceBars" aria-hidden="true">
+                <span class="voice-bar"></span><span class="voice-bar"></span><span class="voice-bar"></span><span class="voice-bar"></span>
+                <span class="voice-bar"></span><span class="voice-bar"></span><span class="voice-bar"></span><span class="voice-bar"></span>
+                <span class="voice-bar"></span><span class="voice-bar"></span><span class="voice-bar"></span><span class="voice-bar"></span>
+                <span class="voice-bar"></span><span class="voice-bar"></span><span class="voice-bar"></span><span class="voice-bar"></span>
+              </div>
+              <div class="voice-actions">
+                <button type="button" class="btn-voice-cancel" id="btnVoiceCancel" onclick="cancelVoiceRecording()" title="Cancelar gravação (Esc)" aria-label="Cancelar gravação">
+                  <svg class="icon-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+                  </svg>
+                </button>
+                <button type="button" class="btn-voice-confirm" id="btnVoiceConfirm" onclick="confirmVoiceRecording()" title="Concluir e transcrever áudio (Enter)" aria-label="Concluir e transcrever áudio">
+                  <svg class="icon-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M20 6 9 17l-5-5"/>
+                  </svg>
+                  <span id="voiceConfirmText">Transcrever</span>
+                </button>
+              </div>
+            </div>
+            <div class="composer-actions" id="composerActions">
+              <div class="composer-left-tools">
+                <label class="btn-attach" for="chatFileAttachment" title="Anexar PDF ou Imagem de Currículo" aria-label="Anexar PDF ou Imagem de Currículo" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();document.getElementById('chatFileAttachment').click();}">
+                  <svg class="icon-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
+                  </svg>
+                  <input type="file" id="chatFileAttachment" accept=".pdf,image/*" hidden onchange="handleChatFileSelect(event)" />
+                </label>
+                <button type="button" class="btn-attach" id="btnExpandComposer" onclick="toggleExpandComposer()" title="Expandir ou recolher campo de escrita" aria-label="Expandir ou recolher campo de escrita">
+                  <svg class="icon-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/>
+                  </svg>
+                </button>
+              </div>
+              <div class="composer-right-tools">
+                <button type="button" class="btn-voice-mic" id="btnVoiceRecord" onclick="startVoiceRecording()" title="Gravar áudio e transcrever no chat" aria-label="Gravar áudio e transcrever no chat">
+                  <svg class="icon-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                    <line x1="12" x2="12" y1="19" y2="22"/>
+                  </svg>
+                </button>
+                <button type="button" class="btn-send" id="btnSendChat" onclick="sendChatMessage()">
+                  <svg class="icon-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>
+                  </svg>
+                  <span>Enviar</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -300,6 +343,65 @@
             <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
             <span>Resumo humano</span>
           </label>
+
+          <!-- PAGE FIT METER + FLOATING LAYOUT POPOVER -->
+          <div class="layout-popover-wrap" id="layoutPopoverWrap">
+            <button type="button" class="page-fit-badge" id="pageFitBadge" onclick="toggleLayoutPopover(event)" title="Ocupação atual da folha A4 — clique para ajustar margens e fonte">
+              <span class="page-fit-dot" id="pageFitDot" aria-hidden="true"></span>
+              <span id="pageFitText">1 pág</span>
+            </button>
+
+            <button type="button" class="btn-tool-dropdown" id="btnPageLayout" onclick="toggleLayoutPopover(event)" aria-haspopup="true" aria-expanded="false" title="Ajustar margens, tamanho da fonte e espaçamento em tempo real">
+              <svg class="icon-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="4" x2="20" y1="21" y2="21"/><line x1="4" x2="20" y1="3" y2="3"/><line x1="12" x2="12" y1="8" y2="16"/><polyline points="9 11 12 8 15 11"/><polyline points="9 13 12 16 15 13"/>
+              </svg>
+              <span>Ajustar Folha</span>
+            </button>
+
+            <div class="layout-popover hidden" id="layoutPopover" role="dialog" aria-label="Ajustes da folha A4">
+              <div class="layout-popover-header">
+                <span class="layout-popover-title">Ajuste da Folha A4</span>
+                <span class="layout-popover-status" id="layoutPopoverStatus">1 página</span>
+              </div>
+
+              <div class="layout-slider-group">
+                <div class="layout-slider-row">
+                  <label for="sliderFontPt">Tamanho da fonte</label>
+                  <span class="layout-slider-val" id="valFontPt">10.0 pt</span>
+                </div>
+                <input type="range" id="sliderFontPt" min="8.4" max="11.2" step="0.1" value="10.0" oninput="onLayoutSliderInput()" onchange="onLayoutSliderCommit()" />
+              </div>
+
+              <div class="layout-slider-group">
+                <div class="layout-slider-row">
+                  <label for="sliderMarginY">Bordas sup. / inf.</label>
+                  <span class="layout-slider-val" id="valMarginY">14 mm</span>
+                </div>
+                <input type="range" id="sliderMarginY" min="7" max="22" step="0.5" value="14" oninput="onLayoutSliderInput()" onchange="onLayoutSliderCommit()" />
+              </div>
+
+              <div class="layout-slider-group">
+                <div class="layout-slider-row">
+                  <label for="sliderMarginX">Bordas laterais</label>
+                  <span class="layout-slider-val" id="valMarginX">16 mm</span>
+                </div>
+                <input type="range" id="sliderMarginX" min="8" max="24" step="0.5" value="16" oninput="onLayoutSliderInput()" onchange="onLayoutSliderCommit()" />
+              </div>
+
+              <div class="layout-slider-group">
+                <div class="layout-slider-row">
+                  <label for="sliderLineSpacing">Espaçamento vertical</label>
+                  <span class="layout-slider-val" id="valLineSpacing">1.38x</span>
+                </div>
+                <input type="range" id="sliderLineSpacing" min="1.15" max="1.50" step="0.01" value="1.38" oninput="onLayoutSliderInput()" onchange="onLayoutSliderCommit()" />
+              </div>
+
+              <div class="layout-popover-actions">
+                <button type="button" class="btn-secondary btn-xs" onclick="resetLayoutSettings()">Restaurar padrão</button>
+                <button type="button" class="btn-autofit" id="btnAutoFitSheet" onclick="autoFitSheetToOnePage()">Auto-encaixar 1 pág</button>
+              </div>
+            </div>
+          </div>
 
           <!-- CONSOLIDATED "+ ADICIONAR" DROPDOWN (FIGMA TELA 1) -->
           <div class="add-dropdown-wrap" id="addDropdownWrap">
@@ -358,9 +460,16 @@
       </div>
 
       <!-- A4 PAPER SHEET -->
-      <div class="paper-scroll">
-        <div class="a4-sheet" id="cvPaperSheet">
-          <!-- Rendered dynamically by app.js -->
+      <div class="paper-scroll" id="paperScroll">
+        <div class="paper-stage" id="paperStage">
+          <div class="a4-page-ruler" id="a4PageRuler" aria-hidden="true"></div>
+          <div class="a4-sheet" id="cvPaperSheet">
+            <!-- Rendered dynamically by app.js -->
+          </div>
+          <div class="page-overflow-shade hidden" id="pageOverflowShade" aria-hidden="true"></div>
+          <div class="page-break-guide hidden" id="pageBreakGuide" aria-hidden="true">
+            <span class="page-break-label" id="pageBreakLabel">Fim da Página 1 (297 mm) · Conteúdo abaixo sairá na Página 2</span>
+          </div>
         </div>
       </div>
     </section>
@@ -461,6 +570,30 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn-primary" onclick="closeGuidelinesModal()">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: MULTI-PAGE OVERFLOW CONFIRMATION BEFORE PDF DOWNLOAD -->
+  <div class="modal-backdrop hidden" id="overflowDownloadModal" role="dialog" aria-modal="true" aria-labelledby="overflowModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="overflowModalTitle">Currículo passando de 1 página</h3>
+        <button type="button" class="btn-close" onclick="closeOverflowDownloadModal()" aria-label="Fechar aviso">
+          <svg class="icon-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-note modal-note-warn" id="overflowModalDesc">
+          O currículo atual ultrapassa a altura de 1 folha A4 e será gerado com 2 páginas. Você pode encaixar automaticamente em 1 página agora ou baixar com 2 páginas mesmo assim.
+        </p>
+      </div>
+      <div class="modal-footer modal-footer-wrap">
+        <button type="button" class="btn-secondary" onclick="closeOverflowDownloadModal()">Voltar e ajustar</button>
+        <button type="button" class="btn-secondary" onclick="confirmOverflowDownload(false)">Baixar com 2 páginas mesmo assim</button>
+        <button type="button" class="btn-primary" onclick="confirmOverflowDownload(true)">Auto-encaixar em 1 página e baixar</button>
       </div>
     </div>
   </div>

@@ -4,7 +4,7 @@ Módulo 1: Memória Estruturada e Schemas do Agente (CVForge)
 CONCEITO DE AGENTE DE IA:
 Um agente não guarda memórias como um texto solto bagunçado. Ele usa um
 "Schema Estruturado" (a Fonte da Verdade) para armazenar:
-1. O Perfil Mestre (MasterProfile) estruturado com STAR + XYZ + Tech Stack (recomendado por Augusto Galego).
+1. O Perfil Mestre (MasterProfile) estruturado com a metodologia STAR + XYZ + Tech Stack.
 2. As Diretrizes e Ensinamentos Dinâmicos (AgentGuidelines) que podem evoluir
    quando você adiciona novos currículos de referência.
 3. O Formato de Resposta Estruturada do Agente (AgentTurnResponse), que permite
@@ -23,6 +23,34 @@ MASTER_PROFILE_PATH = DATA_DIR / "master_profile.json"
 GUIDELINES_PATH = DATA_DIR / "guidelines.json"
 CONFIG_PATH = DATA_DIR / "config.json"
 CHAT_HISTORY_PATH = DATA_DIR / "chat_history.json"
+
+
+DEFAULT_LAYOUT_SETTINGS: Dict[str, float] = {
+    "font_pt": 10.0,
+    "margin_y_mm": 14.0,
+    "margin_x_mm": 16.0,
+    "line_spacing": 1.38,
+}
+
+
+def normalize_layout_settings(raw: Any) -> Dict[str, float]:
+    out = dict(DEFAULT_LAYOUT_SETTINGS)
+    if not isinstance(raw, dict):
+        return out
+    bounds = {
+        "font_pt": (8.0, 12.0),
+        "margin_y_mm": (6.0, 25.0),
+        "margin_x_mm": (8.0, 26.0),
+        "line_spacing": (1.12, 1.60),
+    }
+    for key, (lo, hi) in bounds.items():
+        if key in raw and raw[key] is not None:
+            try:
+                val = float(raw[key])
+                out[key] = round(max(lo, min(hi, val)), 2)
+            except (TypeError, ValueError):
+                pass
+    return out
 
 
 DEFAULT_MASTER_PROFILE: Dict[str, Any] = {
@@ -46,7 +74,7 @@ DEFAULT_MASTER_PROFILE: Dict[str, Any] = {
             "id": "exp-exemplo-1",
             "role": "Software Engineer",
             "company": "Empresa Exemplo (Edite ou inicie entrevista com o Agente)",
-            "period": "Jan 2024 - Presente",
+            "period": "Janeiro 2025 - Presente",
             "bullets": [
                 "Reduziu a latência de processamento de requisições em 35% ao refatorar consultas críticas no banco de dados e implementar cache com Redis, melhorando a experiência em endpoints de alto tráfego.",
                 "Automatizou o fluxo de validação e deploy contínuo utilizando GitHub Actions e Docker, eliminando etapas manuais de publicação e reduzindo falhas em produção.",
@@ -59,7 +87,7 @@ DEFAULT_MASTER_PROFILE: Dict[str, Any] = {
             "id": "proj-cvforge",
             "name": "CVForge — AI Agent for ATS Resume Engineering",
             "role_or_context": "Projeto Autoral / Open Source",
-            "period": "2026",
+            "period": "Janeiro 2026 - Março 2026",
             "bullets": [
                 "Desenvolveu um Agente de IA local com arquitetura BYOK (Gemini/OpenAI/Ollama) e memória evolutiva em JSON estruturado para construção e adaptação de currículos otimizados para ATS utilizando metodologias STAR e XYZ.",
                 "Implementou motor de análise de lacunas (Gap Analysis) e compilação automática para PDF vetorial de coluna única via Chromium Headless, reduzindo o tempo de personalização por vaga de horas para minutos.",
@@ -71,13 +99,14 @@ DEFAULT_MASTER_PROFILE: Dict[str, Any] = {
         {
             "id": "edu-1",
             "degree": "Bacharelado em Engenharia de Software",
-            "institution": "Universidade Federal do Ceará (UFC)",
+            "institution": "Sua Instituição de Ensino",
             "period": "Julho 2028",
             "details": "Disciplinas Relevantes: Estruturas de Dados, Algoritmos, Arquitetura de Software, Banco de Dados",
         }
     ],
     "language_line": "Inglês: Nível A2",
     "section_order": ["summary", "experiences", "projects", "education"],
+    "layout_settings": dict(DEFAULT_LAYOUT_SETTINGS),
     "raw_notes": [],
 }
 
@@ -91,12 +120,13 @@ DEFAULT_GUIDELINES: Dict[str, Any] = {
         "NUNCA inventar métricas ou tecnologias falsas. Se o usuário não souber uma porcentagem exata, fazer perguntas para estimar escala real (tempo economizado, volume de dados/usuários, eliminação de trabalho manual, frequência da tarefa).",
         "Incluir obrigatoriamente a linha 'Tech Stack:' em itálico logo abaixo dos bullets de cada Experiência e de cada Projeto, listando as tecnologias específicas ligadas àquela entrega.",
         "Não usar seção de Skills solta redundante; as palavras-chave técnicas devem brilhar nos bullets e na linha Tech Stack de cada experiência/projeto.",
-        "Manter apenas UMA única linha direta para idioma no final do currículo (ex: 'Inglês: Nível A2 (Leitura técnica e comunicação básica)').",
+        "Manter todas as datas de experiências e projetos no padrão 'Mês Ano - Mês Ano' ou 'Mês Ano - Presente' (ex: 'Janeiro 2026 - Presente') sempre no campo period (alinhado à direita), sem abreviar meses e sem colocar datas dentro do título.",
+        "Manter apenas UMA única linha direta para idioma no final do currículo (ex: 'Inglês: Nível A2').",
         "O Resumo Profissional (2 a 3 linhas) é opcional e focado no recrutador humano para dar contexto rápido do profissional quando a vaga pedir.",
     ],
     "few_shot_examples": [
         {
-            "source": "Metodologia STAR + XYZ + Tech Stack (Augusto Galego)",
+            "source": "Metodologia STAR + XYZ + Tech Stack",
             "bad_bullet": "Responsável por manter a API de pagamentos e mexer no banco de dados.",
             "good_bullet": "Reduziu a latência de processamento de pagamentos em 40% ao redesenhar o schema do banco de dados PostgreSQL e implementar cache com Redis, aumentando a conversão do checkout em 12%.",
             "tech_stack_line": "Python, Go, PostgreSQL, Redis, Kubernetes, AWS, GraphQL",
@@ -269,6 +299,10 @@ def normalize_cv_dict(cv: Dict[str, Any]) -> Dict[str, Any]:
                 ordered.append(s)
         base["section_order"] = ordered
 
+    has_explicit_layout = isinstance(cv.get("layout_settings"), dict)
+    if has_explicit_layout:
+        base["layout_settings"] = normalize_layout_settings(cv.get("layout_settings"))
+
     if isinstance(cv.get("raw_notes"), list):
         base["raw_notes"] = [str(n) for n in cv["raw_notes"] if str(n).strip()]
         for note in base["raw_notes"]:
@@ -282,6 +316,8 @@ def normalize_cv_dict(cv: Dict[str, Any]) -> Dict[str, Any]:
                             base["header"]["contact_line_2"] = str(meta["contact_line_2"]).strip()
                         if isinstance(meta.get("section_order"), list):
                             base["section_order"] = [s for s in meta["section_order"] if s in valid_sections]
+                        if not has_explicit_layout and isinstance(meta.get("layout_settings"), dict):
+                            base["layout_settings"] = normalize_layout_settings(meta["layout_settings"])
                 except Exception:
                     pass
 

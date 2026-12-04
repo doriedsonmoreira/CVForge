@@ -12,6 +12,7 @@ data/
 .env.*
 *.key
 *.pem
+*.pid
 config.local.json
 
 # Currículos exportados ou importados localmente

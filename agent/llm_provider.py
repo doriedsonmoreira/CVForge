@@ -28,32 +28,121 @@ class LLMProviderError(Exception):
     """Erro amigável quando a chave de API está ausente ou ocorre erro na chamada."""
 
 
-def extract_json_from_text(text: str) -> Dict[str, Any]:
-    """
-    Extrai o bloco JSON da resposta do modelo mesmo se vier envolto em ```json ... ```.
-    Conceito de Agente: Output Parsing Resiliente.
-    """
-    cleaned = text.strip()
-    try:
-        return json.loads(cleaned)
-    except Exception:
-        pass
+_CV_SCHEMA_MARKERS = (
+    '"header"',
+    '"updated_master_profile"',
+    '"updated_tailored_cv"',
+    '"section_order"',
+    '"contact_line_1"',
+    '"experiences"',
+)
 
-    fence_match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", cleaned, flags=re.DOTALL)
-    if fence_match:
+
+def _looks_like_raw_json_dump(text: str) -> bool:
+    stripped = text.strip()
+    if stripped.startswith("{") and any(k in stripped for k in _CV_SCHEMA_MARKERS):
+        return True
+    if "```json" in stripped.lower() and any(k in stripped for k in _CV_SCHEMA_MARKERS):
+        return True
+    return False
+
+
+def _try_parse_json_lenient(candidate: str) -> Optional[Dict[str, Any]]:
+    for attempt in (
+        candidate,
+        re.sub(r",\s*([}\]])", r"\1", candidate),
+    ):
         try:
-            return json.loads(fence_match.group(1))
+            parsed = json.loads(attempt, strict=False)
+            if isinstance(parsed, dict):
+                return parsed
         except Exception:
             pass
+    return None
+
+
+def _normalize_parsed_agent_dict(parsed: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Se o LLM tiver retornado acidentalmente o próprio objeto de currículo na raiz
+    (ex: `{"header": {...}, "experiences": [...]}`) sem o envelope `{"reply": ...}`,
+    resgata o currículo em `_bare_cv_object` e gera uma mensagem humana limpa.
+    """
+    if "reply" not in parsed and isinstance(parsed.get("header"), dict) and (
+        "experiences" in parsed or "projects" in parsed or "education" in parsed
+    ):
+        return {
+            "reply": "Pronto! Atualizei as informações diretamente no seu currículo ao lado.",
+            "agent_thought": "Currículo estruturado atualizado na memória.",
+            "updated_master_profile": None,
+            "updated_tailored_cv": None,
+            "job_analysis": None,
+            "learned_guideline": None,
+            "_bare_cv_object": parsed,
+        }
+    return parsed
+
+
+def _recover_reply_from_broken_json(raw: str) -> Optional[str]:
+    match = re.search(r'"reply"\s*:\s*"((?:\\.|[^"\\])*)', raw, flags=re.DOTALL)
+    if not match:
+        return None
+    frag = match.group(1)
+    frag = (
+        frag.replace("\\n", "\n")
+        .replace("\\r", "")
+        .replace("\\t", " ")
+        .replace('\\"', '"')
+        .replace("\\\\", "\\")
+        .strip()
+    )
+    return frag or None
+
+
+def extract_json_from_text(text: str) -> Dict[str, Any]:
+    """
+    Extrai o bloco JSON da resposta do modelo mesmo se vier envolto em ```json ... ```,
+    com quebras de linha literais ou truncado, garantindo que JSON bruto do currículo
+    NUNCA vaze como texto de chat para o usuário.
+    """
+    cleaned = text.strip()
+
+    parsed = _try_parse_json_lenient(cleaned)
+    if parsed is not None:
+        return _normalize_parsed_agent_dict(parsed)
+
+    fence_match = re.search(r"```(?:json)?\s*(\{.*\})\s*```", cleaned, flags=re.DOTALL)
+    if fence_match:
+        parsed = _try_parse_json_lenient(fence_match.group(1))
+        if parsed is not None:
+            return _normalize_parsed_agent_dict(parsed)
 
     start = cleaned.find("{")
     end = cleaned.rfind("}")
     if start != -1 and end != -1 and end > start:
-        candidate = cleaned[start : end + 1]
-        try:
-            return json.loads(candidate)
-        except Exception:
-            pass
+        parsed = _try_parse_json_lenient(cleaned[start : end + 1])
+        if parsed is not None:
+            return _normalize_parsed_agent_dict(parsed)
+
+    # Se o JSON veio truncado/inválido (ex: corte de tokens no meio do currículo),
+    # resgata apenas o campo "reply" conversacional e impede despejar JSON no chat!
+    recovered_reply = _recover_reply_from_broken_json(cleaned)
+    if recovered_reply:
+        return {
+            "reply": recovered_reply,
+            "updated_master_profile": None,
+            "updated_tailored_cv": None,
+            "job_analysis": None,
+            "learned_guideline": None,
+        }
+
+    if _looks_like_raw_json_dump(cleaned):
+        return {
+            "reply": "Recebi sua mensagem, mas a resposta estruturada da IA veio incompleta. Pode enviar novamente ou detalhar o ajuste desejado?",
+            "updated_master_profile": None,
+            "updated_tailored_cv": None,
+            "job_analysis": None,
+            "learned_guideline": None,
+        }
 
     return {
         "reply": cleaned,
@@ -228,6 +317,7 @@ def _call_gemini(
         "contents": contents,
         "generationConfig": {
             "temperature": 0.35,
+            "maxOutputTokens": 8192,
             "responseMimeType": "application/json",
         },
     }
@@ -300,7 +390,7 @@ def _call_anthropic(
 
     payload = {
         "model": model,
-        "max_tokens": 4096,
+        "max_tokens": 8192,
         "temperature": 0.35,
         "system": system_prompt,
         "messages": anth_messages,
