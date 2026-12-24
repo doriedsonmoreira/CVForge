@@ -4,7 +4,7 @@ Módulo 1: Memória Estruturada e Schemas do Agente (CVForge)
 CONCEITO DE AGENTE DE IA:
 Um agente não guarda memórias como um texto solto bagunçado. Ele usa um
 "Schema Estruturado" (a Fonte da Verdade) para armazenar:
-1. O Perfil Mestre (MasterProfile) estruturado com a metodologia STAR + XYZ + Tech Stack.
+1. O Perfil Mestre (MasterProfile) estruturado com a fórmula XYZ do Google + Tech Stack.
 2. As Diretrizes e Ensinamentos Dinâmicos (AgentGuidelines) que podem evoluir
    quando você adiciona novos currículos de referência.
 3. O Formato de Resposta Estruturada do Agente (AgentTurnResponse), que permite
@@ -89,8 +89,8 @@ DEFAULT_MASTER_PROFILE: Dict[str, Any] = {
             "role_or_context": "Projeto Autoral / Open Source",
             "period": "Janeiro 2026 - Março 2026",
             "bullets": [
-                "Desenvolveu um Agente de IA local com arquitetura BYOK (Gemini/OpenAI/Ollama) e memória evolutiva em JSON estruturado para construção e adaptação de currículos otimizados para ATS utilizando metodologias STAR e XYZ.",
-                "Implementou motor de análise de lacunas (Gap Analysis) e compilação automática para PDF vetorial de coluna única via Chromium Headless, reduzindo o tempo de personalização por vaga de horas para minutos.",
+                "Reduziu o tempo de adaptação de currículos por vaga de horas para minutos ao construir um Agente de IA local (arquitetura BYOK com Gemini/Claude/OpenAI/Ollama) e memória evolutiva em JSON estruturado com fórmula XYZ.",
+                "Garantiu 100% de compatibilidade com robôs ATS em 1 única página A4 ao implementar motor de análise de lacunas (Gap Analysis) e compilação vetorial para PDF via Chromium Headless.",
             ],
             "tech_stack": ["Python", "Google Gemini API", "JSON Schema", "HTML5/CSS3", "Chromium Headless PDF"],
         }
@@ -112,11 +112,11 @@ DEFAULT_MASTER_PROFILE: Dict[str, Any] = {
 
 
 DEFAULT_GUIDELINES: Dict[str, Any] = {
-    "active_template": "ats_star_xyz",
+    "active_template": "ats_xyz",
     "core_rules": [
         "LIMITE ESTRITO DE 1 PÁGINA (ONE-PAGE RESUME): O currículo NUNCA pode passar de 1 única folha A4. Selecione apenas as experiências e projetos de maior impacto (com 2 a 3 bullets concisos de até 2 linhas cada) para caber perfeitamente em uma página.",
         "Preferir sempre bullet points objetivos (2 a 3 por experiência/projeto) em vez de parágrafos longos.",
-        "Aplicar a fórmula XYZ do Google combinada com STAR: [Verbo de ação forte + Resultado/Objetivo atingido (X)] + [Medido por métrica, escala ou indicador honesto (Y)] + [Explicando exatamente COMO resolveu e com qual TECNOLOGIA específica (Z)].",
+        "OBRIGAÇÃO ABSOLUTA DO FORMATO XYZ DO GOOGLE EM 100% DOS BULLETS (ORDEM ESTRITA X → Y → Z): Todo bullet point DEVE começar com [Verbo de ação de impacto + Resultado/Objetivo atingido (X)] + [Medido por métrica, escala real de impacto ou contexto prático honesto (Y)] + [Explicando exatamente COMO resolveu e com qual TECNOLOGIA específica (Z)]. Proibido abrir bullets pela tarefa ou ferramenta (ex: 'Desenvolveu...', 'Construiu...', 'Criou...', 'Participou de...', 'Responsável por...').",
         "NUNCA inventar métricas ou tecnologias falsas. Se o usuário não souber uma porcentagem exata, fazer perguntas para estimar escala real (tempo economizado, volume de dados/usuários, eliminação de trabalho manual, frequência da tarefa).",
         "Incluir obrigatoriamente a linha 'Tech Stack:' em itálico logo abaixo dos bullets de cada Experiência e de cada Projeto, listando as tecnologias específicas ligadas àquela entrega.",
         "Não usar seção de Skills solta redundante; as palavras-chave técnicas devem brilhar nos bullets e na linha Tech Stack de cada experiência/projeto.",
@@ -126,16 +126,22 @@ DEFAULT_GUIDELINES: Dict[str, Any] = {
     ],
     "few_shot_examples": [
         {
-            "source": "Metodologia STAR + XYZ + Tech Stack",
-            "bad_bullet": "Responsável por manter a API de pagamentos e mexer no banco de dados.",
-            "good_bullet": "Reduziu a latência de processamento de pagamentos em 40% ao redesenhar o schema do banco de dados PostgreSQL e implementar cache com Redis, aumentando a conversão do checkout em 12%.",
+            "source": "Fórmula XYZ do Google (Com métrica exata — ordem estrita X → Y → Z)",
+            "bad_bullet": "Desenvolveu API de pagamentos em Python e mexeu no banco de dados PostgreSQL.",
+            "good_bullet": "Reduziu a latência de processamento de pagamentos em 40% (elevando a conversão do checkout em 12%) ao redesenhar o schema do banco de dados PostgreSQL e implementar cache com Redis.",
             "tech_stack_line": "Python, Go, PostgreSQL, Redis, Kubernetes, AWS, GraphQL",
         },
         {
-            "source": "Metodologia STAR + XYZ + Tech Stack (Sem porcentagem exata, usando escala real)",
-            "bad_bullet": "Criei um painel de monitoramento para a equipe acompanhar erros.",
-            "good_bullet": "Construiu dashboard de monitoramento em tempo real utilizando React e AWS CloudWatch, reduzindo o tempo de resposta a incidentes críticos de produção e centralizando alertas para uma equipe de 8 engenheiros.",
+            "source": "Fórmula XYZ do Google (Sem porcentagem exata — escala real na ordem X → Y → Z)",
+            "bad_bullet": "Construiu um painel de monitoramento em React para a equipe acompanhar erros.",
+            "good_bullet": "Acelerou o tempo de resposta a incidentes críticos de produção para uma equipe de 8 engenheiros ao construir um dashboard de monitoramento em tempo real com React, TypeScript e AWS CloudWatch.",
             "tech_stack_line": "TypeScript, React, AWS Lambda, DynamoDB, CloudWatch",
+        },
+        {
+            "source": "Fórmula XYZ do Google (Projeto técnico — contexto prático de impacto na ordem X → Y → Z)",
+            "bad_bullet": "Desenvolveu API REST segura em Node.js e TypeScript com PostgreSQL.",
+            "good_bullet": "Garantiu privacidade Zero-Knowledge e proteção de ponta a ponta para credenciais sensíveis ao arquitetar uma API REST criptografada em Node.js, TypeScript e PostgreSQL conteinerizada com Docker.",
+            "tech_stack_line": "Node.js, TypeScript, PostgreSQL, Docker, JWT",
         },
     ],
     "custom_references": [],

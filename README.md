@@ -1,6 +1,6 @@
 # ⚡ CVForge — AI Agent Studio para Currículos ATS
 
-Ferramenta e Agente de IA local multi-plataforma (**Linux, Windows e macOS**) com arquitetura **BYOK — Bring Your Own Key** para construção de um **Currículo Mestre** forte e adaptação inteligente para vagas específicas seguindo a metodologia **STAR + XYZ + Tech Stack vinculada por experiência**.
+Ferramenta e Agente de IA local multi-plataforma (**Linux, Windows e macOS**) com arquitetura **BYOK — Bring Your Own Key** para construção de um **Currículo Mestre** forte e adaptação inteligente para vagas específicas seguindo a **fórmula XYZ do Google + Tech Stack vinculada por experiência**.
 
 ---
 
@@ -15,7 +15,7 @@ Este projeto demonstra os pilares reais da engenharia de Agentes de IA modernos 
    - Suporte integrado a **Google Gemini** (`gemini-3.5-flash`, `gemini-3.8-flash`, Série Gemini 4), **Anthropic Claude**, **OpenAI**, **Groq**, **DeepSeek**, **OpenRouter**, **xAI (Grok)**, **Mistral**, **Ollama Local** e **Endpoints Customizados** (LM Studio, vLLM, Azure).
    - Suporta **visão multimodal nativa** (Gemini e Claude) para ler seu currículo antigo em PDF ou aprender com prints de novos currículos de referência.
 3. **Engenharia Cognitiva & 4 Modos de Operação ([agent/prompts.py](agent/prompts.py)):**
-   - **Modo 1 (`master_builder`)**: Importa seu currículo atual ou entrevista você do zero aplicando STAR/XYZ e ajudando a estimar métricas honestas de escala.
+   - **Modo 1 (`master_builder`)**: Importa seu currículo atual ou entrevista você do zero aplicando a fórmula XYZ do Google (ordem estrita X → Y → Z) e ajudando a estimar métricas honestas de escala.
    - **Modo 2 (`add_item`)**: Entrevista focada incremental para quando você finaliza um projeto novo e quer destrinchá-lo em bullets + `Tech Stack:`.
    - **Modo 3 (`job_tailor`)**: Faz o *Gap Analysis* da vaga, pergunta sobre lacunas plausíveis, **retroalimenta o `Master Profile` permanentemente** quando você confirma uma experiência e gera o currículo adaptado.
    - **Modo 4 (`learn_reference`)**: Aprende novos padrões de escrita a partir de currículos de referência enviados pelo usuário.

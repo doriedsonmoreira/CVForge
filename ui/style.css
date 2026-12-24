@@ -2209,6 +2209,10 @@ body {
 }
 
 .guideline-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   padding: 10px 12px;
@@ -2216,6 +2220,92 @@ body {
   font-size: 12.5px;
   line-height: 1.45;
   color: var(--text-secondary);
+}
+
+.guideline-item.is-editing {
+  display: block;
+  border-color: var(--forge-amber);
+}
+
+.guideline-text {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.guideline-text strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.guideline-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  opacity: 0.55;
+  transition: opacity 0.15s ease;
+}
+
+.guideline-item:hover .guideline-actions,
+.guideline-item:focus-within .guideline-actions {
+  opacity: 1;
+}
+
+.guideline-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.guideline-action-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-elevated, rgba(255, 255, 255, 0.06));
+  border-color: var(--border-subtle);
+}
+
+.guideline-action-btn.is-danger:hover {
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.1);
+  border-color: rgba(248, 113, 113, 0.28);
+}
+
+.guideline-edit-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.guideline-edit-input {
+  width: 100%;
+  resize: vertical;
+  background: var(--bg-canvas, #0d0e11);
+  border: 1px solid var(--border-default);
+  color: var(--text-primary);
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.guideline-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.btn-xs {
+  padding: 5px 10px;
+  font-size: 12px;
 }
 
 .add-rule-row {

@@ -1,6 +1,6 @@
 /*
  * Módulo 3.3: Lógica Interativa da Janela Desktop (ui/app.js)
- * Conecta o Chat do Agente, o Live Preview Editável (STAR + XYZ + Tech Stack) e o Exportador PDF ATS.
+ * Conecta o Chat do Agente, o Live Preview Editável (XYZ + Tech Stack) e o Exportador PDF ATS.
  * Refatorado com Design System Industrial Utilitário & Forja (Figma Tela 1) e Lucide SVG Icons.
  */
 
@@ -39,6 +39,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initComposerResize();
   initSheetPageObserver();
   fetchState();
+  startLiveDiskSync();
 
   document.addEventListener("click", (e) => {
     const wrap = document.getElementById("addDropdownWrap");
@@ -230,6 +231,29 @@ async function fetchState() {
   }
 }
 
+function startLiveDiskSync() {
+  setInterval(async () => {
+    const btnSend = document.getElementById("btnSendChat");
+    if (btnSend && btnSend.disabled) return;
+    const activeEl = document.activeElement;
+    if (activeEl && activeEl.closest && activeEl.closest("#cvPaperSheet")) return;
+    try {
+      const res = await fetch("/api/state");
+      if (!res.ok) return;
+      const data = await res.json();
+      const prevMaster = JSON.stringify(appState.master_profile || {});
+      const nextMaster = JSON.stringify(data.master_profile || {});
+      const prevTailored = JSON.stringify((appState.chat_history || {}).active_tailored_cv || {});
+      const nextTailored = JSON.stringify((data.chat_history || {}).active_tailored_cv || {});
+      if (prevMaster !== nextMaster || prevTailored !== nextTailored) {
+        applyBackendState(data);
+      }
+    } catch (_) {
+      // Ignora silenciosamente se o servidor estiver reiniciando
+    }
+  }, 3500);
+}
+
 function applyBackendState(data) {
   appState.serverVersion = data.server_version || null;
   if (data.config) appState.config = data.config;
@@ -248,7 +272,7 @@ function updateConfigIndicator() {
   const dot = document.getElementById("apiStatusDot");
   if (!dot) return;
   const provider = appState.config.provider || "gemini";
-  if (provider === "ollama" || appState.config.has_api_key) {
+  if (provider === "ollama" || provider === "antigravity" || appState.config.has_api_key) {
     dot.classList.add("connected");
   } else {
     dot.classList.remove("connected");
@@ -396,7 +420,7 @@ function renderChatMessages() {
     let bodyHtml = "";
     if (appState.currentMode === "master_builder") {
       bodyHtml = `
-        <div class="msg-text">Olá, eu sou o agente CVForge. Estou configurado com a metodologia STAR + XYZ + Tech Stack por experiência para alta aprovação em ATS.</div>
+        <div class="msg-text">Olá, eu sou o agente CVForge. Estou configurado com a fórmula XYZ do Google (X → Y → Z) + Tech Stack por experiência para alta aprovação em ATS.</div>
         <div class="msg-text"><strong>Como você prefere começar a consolidar o seu Currículo Mestre?</strong></div>
         <div class="msg-steps">
           <div class="msg-step-row">
@@ -412,7 +436,7 @@ function renderChatMessages() {
     } else if (appState.currentMode === "add_item") {
       bodyHtml = `
         <div class="msg-text"><strong>Modo Incremental: Novo Projeto ou Experiência</strong></div>
-        <div class="msg-text">Conte livremente sobre um projeto finalizado ou uma experiência profissional. Farei 2 ou 3 perguntas objetivas para extrair tecnologias específicas e métricas reais em formato STAR/XYZ.</div>
+        <div class="msg-text">Conte livremente sobre um projeto finalizado ou uma experiência profissional. Farei 2 ou 3 perguntas objetivas para extrair tecnologias específicas e métricas reais na fórmula XYZ do Google.</div>
       `;
     } else if (appState.currentMode === "job_tailor") {
       bodyHtml = `
@@ -1018,7 +1042,7 @@ async function addBulletToItem(section, idx) {
   let newBulletIdx = 0;
   if (cv[section] && cv[section][idx]) {
     cv[section][idx].bullets.push(
-      "Novo bullet no padrão STAR/XYZ: Verbo de ação + resultado + tecnologia específica."
+      "Novo bullet na ordem X → Y → Z: Verbo de impacto + resultado/métrica + como resolveu com tecnologia específica."
     );
     newBulletIdx = cv[section][idx].bullets.length - 1;
   }
@@ -1573,7 +1597,7 @@ async function handleOldCvUpload(event) {
   event.target.value = "";
   await sendTurnToAgent(
     "master_builder",
-    "Estou anexando meu currículo atual. Extraia todas as minhas informações para o Currículo Mestre ao lado, faça uma auditoria sincera do que precisa melhorar para passar no ATS (metodologia STAR + XYZ + Tech Stack por experiência) e comece a me entrevistar!"
+    "Estou anexando meu currículo atual. Extraia todas as minhas informações para o Currículo Mestre ao lado, faça uma auditoria sincera do que precisa melhorar para passar no ATS (fórmula XYZ do Google na ordem X → Y → Z + Tech Stack por experiência) e comece a me entrevistar!"
   );
 }
 
@@ -2073,14 +2097,69 @@ function closeOverflowDownloadModal() {
   if (modal) modal.classList.add("hidden");
 }
 
+function buildSuggestedPdfFilename(cv) {
+  const rawName = (cv && cv.header && cv.header.full_name) || "Curriculo";
+  const cleanName = rawName
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-zA-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+
+  let suffix = "CV";
+  if (
+    appState.previewSource === "tailored" &&
+    appState.chat_history &&
+    appState.chat_history.last_job_analysis &&
+    appState.chat_history.last_job_analysis.job_title
+  ) {
+    const cleanJob = String(appState.chat_history.last_job_analysis.job_title)
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-zA-Z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 36);
+    if (cleanJob) suffix = cleanJob;
+  }
+  return `${cleanName || "Curriculo"}_${suffix}.pdf`;
+}
+
+async function promptBrowserFileHandle(suggestedName) {
+  if (typeof window.showSaveFilePicker !== "function") {
+    return { supported: false, handle: null, cancelled: false };
+  }
+  try {
+    const handle = await window.showSaveFilePicker({
+      suggestedName: suggestedName,
+      id: "cvforge_pdf_export",
+      types: [
+        {
+          description: "Currículo em PDF (*.pdf)",
+          accept: { "application/pdf": [".pdf"] },
+        },
+      ],
+    });
+    return { supported: true, handle: handle, cancelled: false };
+  } catch (err) {
+    if (err && err.name === "AbortError") {
+      return { supported: true, handle: null, cancelled: true };
+    }
+    return { supported: false, handle: null, cancelled: false };
+  }
+}
+
 async function confirmOverflowDownload(shouldAutoFit) {
   closeOverflowDownloadModal();
+  const previewCv = collectSheetIntoCvObject();
+  const suggestedName = buildSuggestedPdfFilename(previewCv);
+  const pickerResult = await promptBrowserFileHandle(suggestedName);
+  if (pickerResult.cancelled) return;
+
   if (shouldAutoFit) {
     await autoFitSheetToOnePage(true);
     const mAfter = measureSheetOverflow();
-    await performPdfDownload(mAfter.fitsOnePage);
+    await performPdfDownload(mAfter.fitsOnePage, pickerResult.handle, suggestedName);
   } else {
-    await performPdfDownload(false);
+    await performPdfDownload(false, pickerResult.handle, suggestedName);
   }
 }
 
@@ -2096,20 +2175,67 @@ async function exportAtsPdf() {
     openOverflowDownloadModal(m);
     return;
   }
-  await performPdfDownload(true);
+  const previewCv = collectSheetIntoCvObject();
+  const suggestedName = buildSuggestedPdfFilename(previewCv);
+  const pickerResult = await promptBrowserFileHandle(suggestedName);
+  if (pickerResult.cancelled) return;
+  await performPdfDownload(true, pickerResult.handle, suggestedName);
 }
 
-async function performPdfDownload(singlePageFlag) {
+async function performPdfDownload(singlePageFlag, preselectedHandle = null, preSuggestedName = null) {
   const btn = document.getElementById("btnDownloadPdf");
   btn.disabled = true;
-  btn.innerHTML = `<span>Gerando PDF...</span>`;
+  btn.innerHTML = `<span>Salvando PDF...</span>`;
 
   const currentCv = collectSheetIntoCvObject();
+  const suggestedName = preSuggestedName || buildSuggestedPdfFilename(currentCv);
   const lang = document.getElementById("jobLangSelect")
     ? document.getElementById("jobLangSelect").value
     : "pt-BR";
 
   try {
+    // Caminho 1: Se o navegador abriu a janela nativa via File System Access API (Chrome/Brave/Edge)
+    if (preselectedHandle) {
+      const res = await fetch("/api/export/pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cv: currentCv, lang: lang, single_page: Boolean(singlePageFlag) }),
+      });
+      if (!res.ok) {
+        const errData = await res.json();
+        throw new Error(errData.error || "Erro ao gerar PDF");
+      }
+      const blob = await res.blob();
+      const writable = await preselectedHandle.createWritable();
+      await writable.write(blob);
+      await writable.close();
+      showToast(`Salvo com sucesso como "${preselectedHandle.name}".`);
+      return;
+    }
+
+    // Caminho 2: Abre janela nativa "Salvar como..." pelo Sistema Operacional no backend (Firefox/KDE/GNOME/Windows/macOS)
+    const saveAsRes = await fetch("/api/export/save-as", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        cv: currentCv,
+        lang: lang,
+        single_page: Boolean(singlePageFlag),
+        suggested_name: suggestedName,
+      }),
+    });
+    if (saveAsRes.ok) {
+      const saveAsData = await saveAsRes.json();
+      if (saveAsData.cancelled) {
+        return;
+      }
+      if (saveAsData.saved) {
+        showToast(`Salvo em: ${saveAsData.path}`);
+        return;
+      }
+    }
+
+    // Caminho 3: Fallback universal para download padrão caso nenhum seletor nativo esteja disponível
     const res = await fetch("/api/export/pdf", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -2122,16 +2248,13 @@ async function performPdfDownload(singlePageFlag) {
     const blob = await res.blob();
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement("a");
-    const safeName = (currentCv.header.full_name || "Curriculo")
-      .replace(/[^a-zA-Z0-9_-]/g, "_")
-      .replace(/__+/g, "_");
     a.href = url;
-    a.download = `${safeName}_CV.pdf`;
+    a.download = suggestedName;
     document.body.appendChild(a);
     a.click();
     a.remove();
     window.URL.revokeObjectURL(url);
-    showToast(singlePageFlag ? "PDF de 1 página baixado com sucesso." : "Currículo em PDF baixado com sucesso.");
+    showToast(`PDF baixado como "${suggestedName}".`);
   } catch (err) {
     showToast("Aviso PDF: " + err.message);
   } finally {
@@ -2141,10 +2264,19 @@ async function performPdfDownload(singlePageFlag) {
 }
 
 const PROVIDER_PRESET_MODELS = {
+  antigravity: [
+    { id: "flash", label: "flash (Recomendado : Modelo rápido padrão do seu Antigravity)" },
+    { id: "gemini-4-hydrogen", label: "gemini-4-hydrogen (Gemini 4 Hydrogen : Alta velocidade p/ Agentes)" },
+    { id: "gemini-4-argon", label: "gemini-4-argon (Gemini 4 Argon : Raciocínio Frontier eficiente)" },
+    { id: "gemini-4-neon", label: "gemini-4-neon (Gemini 4 Neon : Inteligência Frontier rápida)" },
+    { id: "gemini-4-carbon", label: "gemini-4-carbon (Gemini 4 Carbon : Raciocínio profundo máximo)" },
+    { id: "pro", label: "pro (Modelo Pro padrão do seu Antigravity)" },
+    { id: "default", label: "default (Usar modelo configurado no seu Antigravity)" },
+  ],
   gemini: [
-    { id: "gemini-3.5-flash", label: "gemini-3.5-flash (Recomendado : Rápido, Multimodal e Nível Gratuito)" },
-    { id: "gemini-3.8-flash", label: "gemini-3.8-flash (Novo Padrão Flash : Alta performance p/ Agentes)" },
-    { id: "gemini-3.5-flash-lite", label: "gemini-3.5-flash-lite (Ultra Rápido : Substituto oficial da linha 2.5)" },
+    { id: "gemini-3.8-flash", label: "gemini-3.8-flash (Recomendado : Mais estável contra erro 503)" },
+    { id: "gemini-3.5-flash", label: "gemini-3.5-flash (Multimodal + Fallback Anti-503 automático)" },
+    { id: "gemini-3.5-flash-lite", label: "gemini-3.5-flash-lite (Ultra Rápido : Menor fila e baixa latência)" },
     { id: "gemini-4-argon", label: "gemini-4-argon (Série Gemini 4 : Raciocínio Frontier eficiente)" },
     { id: "gemini-4-hydrogen", label: "gemini-4-hydrogen (Série Gemini 4 : Velocidade máxima para Agentes)" },
     { id: "gemini-4-neon", label: "gemini-4-neon (Série Gemini 4 : Inteligência Frontier rápida)" },
@@ -2287,7 +2419,12 @@ function onProviderChange(preferredModel = null) {
 
   populateModelSelect(provider, defaultModel);
 
-  if (provider === "ollama") {
+  if (provider === "antigravity") {
+    apiKeyGroup.classList.add("hidden");
+    ollamaGroup.classList.add("hidden");
+    hint.innerHTML =
+      "Usa sua assinatura do Antigravity via CLI oficial (<code>agy</code>). Não precisa de API Key (basta ter autenticado o comando <code>agy</code> uma vez no terminal).";
+  } else if (provider === "ollama") {
     apiKeyGroup.classList.add("hidden");
     ollamaGroup.classList.remove("hidden");
     if (baseUrlLabel) baseUrlLabel.textContent = "URL do Ollama Local";
@@ -2385,16 +2522,98 @@ function closeGuidelinesModal() {
   document.getElementById("guidelinesModal").classList.add("hidden");
 }
 
+let editingGuidelineIdx = null;
+
 function renderGuidelinesList() {
   const container = document.getElementById("guidelinesListContainer");
   container.innerHTML = "";
   const rules = (appState.guidelines && appState.guidelines.core_rules) || [];
+
   rules.forEach((rule, idx) => {
     const div = document.createElement("div");
     div.className = "guideline-item";
-    div.textContent = `${idx + 1}. ${cleanTextForDisplay(rule)}`;
+
+    if (editingGuidelineIdx === idx) {
+      div.classList.add("is-editing");
+      div.innerHTML = `
+        <div class="guideline-edit-row">
+          <textarea class="guideline-edit-input" id="guidelineEditInput-${idx}" rows="3">${escapeHtml(rule)}</textarea>
+          <div class="guideline-edit-actions">
+            <button type="button" class="btn-primary btn-xs" onclick="saveEditedRule(${idx})">Salvar</button>
+            <button type="button" class="btn-ghost btn-xs" onclick="cancelEditRule()">Cancelar</button>
+          </div>
+        </div>
+      `;
+    } else {
+      div.innerHTML = `
+        <span class="guideline-text"><strong>${idx + 1}.</strong> ${escapeHtml(cleanTextForDisplay(rule))}</span>
+        <div class="guideline-actions">
+          <button type="button" class="guideline-action-btn" title="Editar regra" aria-label="Editar regra ${idx + 1}" onclick="startEditRule(${idx})">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
+            </svg>
+          </button>
+          <button type="button" class="guideline-action-btn is-danger" title="Excluir regra" aria-label="Excluir regra ${idx + 1}" onclick="deleteManualRule(${idx})">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
+            </svg>
+          </button>
+        </div>
+      `;
+    }
     container.appendChild(div);
   });
+
+  if (editingGuidelineIdx !== null) {
+    const textarea = document.getElementById(`guidelineEditInput-${editingGuidelineIdx}`);
+    if (textarea) {
+      textarea.focus();
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+    }
+  }
+}
+
+function startEditRule(idx) {
+  editingGuidelineIdx = idx;
+  renderGuidelinesList();
+}
+
+function cancelEditRule() {
+  editingGuidelineIdx = null;
+  renderGuidelinesList();
+}
+
+async function saveEditedRule(idx) {
+  const textarea = document.getElementById(`guidelineEditInput-${idx}`);
+  if (!textarea) return;
+  const rule = textarea.value.trim();
+  if (!rule) {
+    showToast("A regra não pode ficar vazia.");
+    return;
+  }
+  const res = await fetch("/api/guidelines/update", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ index: idx, rule }),
+  });
+  const data = await res.json();
+  editingGuidelineIdx = null;
+  applyBackendState(data);
+  renderGuidelinesList();
+  showToast(`Regra ${idx + 1} atualizada no Playbook.`);
+}
+
+async function deleteManualRule(idx) {
+  const res = await fetch("/api/guidelines/delete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ index: idx }),
+  });
+  const data = await res.json();
+  if (editingGuidelineIdx === idx) editingGuidelineIdx = null;
+  applyBackendState(data);
+  renderGuidelinesList();
+  showToast("Regra removida do Playbook.");
 }
 
 async function addManualRule() {

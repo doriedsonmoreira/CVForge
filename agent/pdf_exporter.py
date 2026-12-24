@@ -7,7 +7,7 @@ uma arquitetura em cascata de 3 motores vetoriais:
 1. Motor 1 (PangoCairo Nativo - Linux): Se `cairo` e `gi` (PangoCairo) estiverem
    disponíveis no sistema, gera o PDF vetorial A4 em ~15ms.
 2. Motor 2 (Chromium / Edge / Chrome / Brave Headless - Windows, macOS e Linux):
-   Converte o HTML/CSS tipográfico ATS (STAR + XYZ + Tech Stack) diretamente em PDF vetorial.
+   Converte o HTML/CSS tipográfico ATS (XYZ + Tech Stack) diretamente em PDF vetorial.
 3. Motor 3 (Pure-Python Standard Library PDF 1.4 - Universal): Gerador PDF
    escrito 100% em Python puro (usando as fontes nativas PDF Helvetica,
    Helvetica-Bold e Helvetica-Oblique com suporte a acentuação em Português),
@@ -56,7 +56,7 @@ def _get_layout_metrics(cv: Dict[str, Any]) -> Tuple[float, float, float, float,
 
 
 def render_sarah_chen_html(cv: Dict[str, Any], lang: str = "pt-BR", single_page: bool = False) -> str:
-    """Gera o documento HTML autossuficiente no padrão ATS (STAR + XYZ + Tech Stack) sincronizado 1:1 com o Preview."""
+    """Gera o documento HTML autossuficiente no padrão ATS (XYZ + Tech Stack) sincronizado 1:1 com o Preview."""
     header = cv.get("header") or {}
     summary = cv.get("summary") or {}
     experiences: List[Dict[str, Any]] = cv.get("experiences") or []

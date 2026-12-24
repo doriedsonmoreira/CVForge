@@ -7,7 +7,7 @@ qualquer pessoa conecte a própria conta de IA (Gemini, OpenAI ou Ollama local),
 criamos uma camada adaptadora (LLM Provider Adapter).
 
 O Agente envia sempre:
-- system_prompt (A personalidade, regras STAR/XYZ e estado da memória)
+- system_prompt (A personalidade, regras XYZ e estado da memória)
 - messages (O histórico da conversa ou tarefa atual)
 - optional image/pdf bytes (Para quando você subir um print de um currículo novo
   para o Agente aprender um formato novo!)
@@ -16,12 +16,21 @@ E recebe um JSON estruturado limpo.
 """
 
 from __future__ import annotations
+import asyncio
 import base64
 import json
+import os
+from pathlib import Path
+import random
 import re
+import shutil
+import socket
+import subprocess
+import tempfile
+import time
 import urllib.error
 import urllib.request
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 
 class LLMProviderError(Exception):
@@ -153,13 +162,52 @@ def extract_json_from_text(text: str) -> Dict[str, Any]:
     }
 
 
+def _find_agy_binary() -> Optional[str]:
+    found = shutil.which("agy")
+    if found:
+        return found
+    for candidate in (
+        Path.home() / ".local" / "bin" / "agy",
+        Path("/usr/local/bin/agy"),
+        Path("/usr/bin/agy"),
+    ):
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return None
+
+
 def list_available_models(config: Dict[str, Any]) -> List[Dict[str, str]]:
     """
-    Consulta a API do provedor (ex: Google AI Studio) para listar os modelos
-    reais que a chave de API do usuário suporta usar com generateContent.
+    Consulta a API do provedor (ex: Google AI Studio ou Antigravity CLI) para listar
+    os modelos reais disponíveis na conta do usuário.
     """
     provider = (config.get("provider") or "gemini").lower().strip()
     api_key = (config.get("api_key") or "").strip()
+
+    if provider == "antigravity":
+        agy_bin = _find_agy_binary()
+        if agy_bin:
+            try:
+                res = subprocess.run(
+                    [agy_bin, "models"],
+                    capture_output=True,
+                    text=True,
+                    timeout=12,
+                )
+                if res.returncode == 0 and res.stdout.strip():
+                    out = []
+                    for line in res.stdout.splitlines():
+                        clean = line.strip()
+                        if not clean or clean.lower().startswith(("available", "model", "---", "usage")):
+                            continue
+                        model_id = clean.split()[0].strip()
+                        if model_id and re.match(r"^[a-zA-Z0-9._-]+$", model_id):
+                            out.append({"id": model_id, "label": clean})
+                    if out:
+                        return out
+            except Exception:
+                pass
+        return []
 
     if provider == "gemini" and api_key:
         url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}"
@@ -219,20 +267,30 @@ def call_llm_json(
     api_key = (config.get("api_key") or "").strip()
     base_url = (config.get("base_url") or "").strip()
 
-    if provider not in ("ollama", "custom") and not api_key:
+    if provider not in ("ollama", "custom", "antigravity") and not api_key:
         raise LLMProviderError(
             f"Sua chave de API ({provider.upper()}) ainda não foi configurada. "
             "Clique no botão '⚙️ Configurar IA (BYOK)' no topo da janela e cole sua API Key!"
         )
 
-    if provider == "gemini":
-        raw_text = _call_gemini(
+    fallback_used: Optional[str] = None
+
+    if provider == "antigravity":
+        raw_text = _call_antigravity(
+            model=model,
+            system_prompt=system_prompt,
+            messages=messages,
+        )
+    elif provider == "gemini":
+        raw_text, used_model = _call_gemini_with_fallback(
             api_key=api_key,
             model=model,
             system_prompt=system_prompt,
             messages=messages,
             media_attachment=media_attachment,
         )
+        if used_model != model:
+            fallback_used = used_model
     elif provider == "anthropic":
         raw_text = _call_anthropic(
             api_key=api_key,
@@ -279,15 +337,206 @@ def call_llm_json(
     else:
         raise LLMProviderError(f"Provedor desconhecido: {provider}")
 
-    return extract_json_from_text(raw_text)
+    parsed = extract_json_from_text(raw_text)
+    if fallback_used and isinstance(parsed, dict):
+        parsed["_fallback_model"] = fallback_used
+    return parsed
 
 
-def _call_gemini(
+GEMINI_FALLBACK_ORDER = [
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-2.5-flash",
+    "gemini-2.0-flash",
+]
+
+RETRYABLE_HTTP_CODES = {408, 429, 500, 502, 503, 504}
+
+
+def _is_transient_gemini_error(code: int, message: str) -> bool:
+    if code in RETRYABLE_HTTP_CODES:
+        return True
+    low = (message or "").lower()
+    return any(
+        tok in low
+        for tok in ("high demand", "overloaded", "unavailable", "try again", "resource_exhausted", "deadline")
+    )
+
+
+def _call_gemini_with_fallback(
     api_key: str,
     model: str,
     system_prompt: str,
     messages: List[Dict[str, str]],
     media_attachment: Optional[Dict[str, str]] = None,
+) -> Tuple[str, str]:
+    """
+    Executa chamada ao Gemini com:
+    1. Timeout enxuto por tentativa (evita travar 90s em conexões presas).
+    2. Retry automático com backoff curto em picos momentâneos (503 / timeout).
+    3. Fallback automático em cascata para modelos irmãos saudáveis quando o modelo
+       escolhido estiver com erro 503 (high demand) ou limite 429!
+    """
+    candidates_chain = [model] + [m for m in GEMINI_FALLBACK_ORDER if m != model]
+    req_timeout = 60 if media_attachment else 38
+    last_error: Optional[Exception] = None
+
+    for idx, candidate_model in enumerate(candidates_chain):
+        attempts_for_model = 2 if idx == 0 else 1
+        for attempt in range(attempts_for_model):
+            try:
+                text = _call_gemini_once(
+                    api_key=api_key,
+                    model=candidate_model,
+                    system_prompt=system_prompt,
+                    messages=messages,
+                    media_attachment=media_attachment,
+                    timeout_sec=req_timeout,
+                )
+                return text, candidate_model
+            except _RetryableProviderHTTPError as e:
+                last_error = LLMProviderError(f"Erro na API do Gemini ({e.code}): {e.msg}")
+                if attempt + 1 < attempts_for_model:
+                    time.sleep(1.1 + random.uniform(0.1, 0.5))
+                    continue
+                # Passa imediatamente para o próximo modelo disponível na cascata!
+                break
+            except _RetryableNetworkError as e:
+                last_error = LLMProviderError(str(e))
+                if attempt + 1 < attempts_for_model:
+                    time.sleep(1.0)
+                    continue
+                break
+            except LLMProviderError as e:
+                # Se o modelo específico não existir na chave (404), tenta o próximo da cascata
+                if "(404)" in str(e) and idx + 1 < len(candidates_chain):
+                    last_error = e
+                    break
+                raise
+
+    if last_error:
+        raise last_error
+    raise LLMProviderError("Todos os modelos Gemini estão temporariamente sobrecarregados. Tente novamente em instantes.")
+
+
+class _RetryableProviderHTTPError(Exception):
+    def __init__(self, code: int, msg: str) -> None:
+        super().__init__(msg)
+        self.code = code
+        self.msg = msg
+
+
+class _RetryableNetworkError(Exception):
+    pass
+
+
+def _call_antigravity(
+    model: str,
+    system_prompt: str,
+    messages: List[Dict[str, str]],
+) -> str:
+    """
+    Integra oficialmente o CVForge aos modelos do Google Antigravity do usuário via:
+    1. SDK Python Oficial (`google-antigravity`), caso instalado no ambiente; ou
+    2. Antigravity CLI Oficial (`agy --print`), instalado localmente pelo Antigravity.
+    """
+    conversation_lines: List[str] = []
+    for msg in messages:
+        role_lbl = "ASSISTENTE" if msg.get("role") in ("assistant", "model") else "USUÁRIO"
+        conversation_lines.append(f"[{role_lbl}]:\n{msg.get('content', '')}")
+
+    combined_prompt = (
+        f"{system_prompt}\n\n"
+        "=== HISTÓRICO RECENTE E MENSAGEM ATUAL ===\n"
+        + "\n\n".join(conversation_lines)
+        + "\n\nIMPORTANTE: Não execute comandos de terminal nem edite arquivos diretamente. "
+        "Responda APENAS com o objeto JSON válido especificado no CONTRATO OBRIGATÓRIO DE SAÍDA."
+    )
+
+    # 1. Tenta SDK Python oficial `google-antigravity` se disponível
+    try:
+        from google.antigravity import Agent, LocalAgentConfig  # type: ignore
+
+        async def _run_sdk() -> str:
+            cfg = LocalAgentConfig(system_instructions=system_prompt)
+            chunks: List[str] = []
+            async with Agent(cfg) as ag_agent:
+                resp = await ag_agent.chat("\n\n".join(conversation_lines))
+                async for tok in resp:
+                    chunks.append(str(tok))
+            return "".join(chunks)
+
+        out_sdk = asyncio.run(_run_sdk())
+        if out_sdk.strip():
+            return out_sdk
+    except ImportError:
+        pass
+    except Exception:
+        pass
+
+    # 2. Usa a CLI oficial `agy` (`agy --print`)
+    agy_bin = _find_agy_binary()
+    if not agy_bin:
+        raise LLMProviderError(
+            "O binário 'agy' (Antigravity CLI) não foi encontrado no sistema nem o pacote 'google-antigravity'. "
+            "Instale a CLI pelo Antigravity ou execute 'pip install google-antigravity'."
+        )
+
+    if len(combined_prompt.encode("utf-8")) > 110_000:
+        combined_prompt = combined_prompt[:95_000]
+
+    cmd = [
+        agy_bin,
+        "--disable-slash-commands",
+        "--output-format=text",
+    ]
+    clean_model = (model or "").strip()
+    if clean_model and clean_model.lower() not in ("default", "auto"):
+        cmd.append(f"--model={clean_model}")
+    cmd.append(f"--print={combined_prompt}")
+
+    with tempfile.TemporaryDirectory() as isolated_dir:
+        try:
+            res = subprocess.run(
+                cmd,
+                cwd=isolated_dir,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+        except subprocess.TimeoutExpired as e:
+            raise LLMProviderError(
+                "A resposta via Antigravity CLI excedeu o tempo limite (120s). Tente selecionar o modelo 'flash' ou 'gemini-4-hydrogen'."
+            ) from e
+
+    stdout_str = (res.stdout or "").strip()
+    stderr_str = (res.stderr or "").strip()
+
+    if res.returncode != 0 or not stdout_str:
+        low_err = (stderr_str + " " + stdout_str).lower()
+        if any(k in low_err for k in ("login", "auth", "unauthenticated", "sign in", "credentials")):
+            raise LLMProviderError(
+                "Sua CLI do Antigravity ('agy') precisa de login inicial. "
+                "Abra seu terminal uma única vez, digite 'agy' para autenticar sua conta e depois volte ao CVForge!"
+            )
+        detail = stderr_str.splitlines()[-1] if stderr_str else "sem saída retornada"
+        raise LLMProviderError(
+            f"Não foi possível obter resposta do Antigravity CLI ({detail}). "
+            "Verifique no terminal se o comando 'agy -p \"Oi\"' responde normalmente."
+        )
+
+    return stdout_str
+
+
+def _call_gemini_once(
+    api_key: str,
+    model: str,
+    system_prompt: str,
+    messages: List[Dict[str, str]],
+    media_attachment: Optional[Dict[str, str]] = None,
+    timeout_sec: int = 38,
 ) -> str:
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
 
@@ -329,7 +578,7 @@ def _call_gemini(
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=90) as resp:
+        with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
             body = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         err_body = e.read().decode("utf-8", errors="replace")
@@ -338,8 +587,14 @@ def _call_gemini(
             msg = err_json.get("error", {}).get("message", err_body)
         except Exception:
             msg = err_body
+        if _is_transient_gemini_error(e.code, msg):
+            raise _RetryableProviderHTTPError(e.code, msg) from e
         raise LLMProviderError(f"Erro na API do Gemini ({e.code}): {msg}") from e
+    except (TimeoutError, socket.timeout) as e:
+        raise _RetryableNetworkError(f"Tempo limite excedido no modelo {model} ({timeout_sec}s).") from e
     except urllib.error.URLError as e:
+        if isinstance(getattr(e, "reason", None), (TimeoutError, socket.timeout)):
+            raise _RetryableNetworkError(f"Tempo limite de conexão no modelo {model}.") from e
         raise LLMProviderError(f"Falha de conexão com a API do Gemini: {e.reason}") from e
 
     candidates = body.get("candidates") or []
@@ -396,26 +651,37 @@ def _call_anthropic(
         "messages": anth_messages,
     }
 
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "x-api-key": api_key,
-            "anthropic-version": "2023-06-01",
-        },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=90) as resp:
-            body = json.loads(resp.read().decode("utf-8"))
-            blocks = body.get("content") or []
-            return "\n".join(b.get("text", "") for b in blocks if b.get("type") == "text")
-    except urllib.error.HTTPError as e:
-        err_body = e.read().decode("utf-8", errors="replace")
-        raise LLMProviderError(f"Erro na API da Anthropic/Claude ({e.code}): {err_body}") from e
-    except urllib.error.URLError as e:
-        raise LLMProviderError(f"Falha de conexão com a Anthropic: {e.reason}") from e
+    last_err: Optional[Exception] = None
+    for attempt in range(2):
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "x-api-key": api_key,
+                "anthropic-version": "2023-06-01",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=55) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+                blocks = body.get("content") or []
+                return "\n".join(b.get("text", "") for b in blocks if b.get("type") == "text")
+        except urllib.error.HTTPError as e:
+            err_body = e.read().decode("utf-8", errors="replace")
+            last_err = LLMProviderError(f"Erro na API da Anthropic/Claude ({e.code}): {err_body}")
+            if e.code in RETRYABLE_HTTP_CODES and attempt == 0:
+                time.sleep(1.3)
+                continue
+            raise last_err from e
+        except (TimeoutError, socket.timeout, urllib.error.URLError) as e:
+            last_err = LLMProviderError(f"Tempo limite ou falha de conexão com a Anthropic: {e}")
+            if attempt == 0:
+                time.sleep(1.2)
+                continue
+            raise last_err from e
+    raise last_err or LLMProviderError("Falha ao comunicar com a Anthropic.")
 
 
 def _call_openai_compatible(
@@ -447,21 +713,32 @@ def _call_openai_compatible(
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
 
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers=headers,
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=90) as resp:
-            body = json.loads(resp.read().decode("utf-8"))
-            return body["choices"][0]["message"]["content"]
-    except urllib.error.HTTPError as e:
-        err_body = e.read().decode("utf-8", errors="replace")
-        raise LLMProviderError(f"Erro na API ({e.code}): {err_body}") from e
-    except urllib.error.URLError as e:
-        raise LLMProviderError(f"Falha de conexão com o provedor: {e.reason}") from e
+    last_err: Optional[Exception] = None
+    for attempt in range(2):
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=50) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+                return body["choices"][0]["message"]["content"]
+        except urllib.error.HTTPError as e:
+            err_body = e.read().decode("utf-8", errors="replace")
+            last_err = LLMProviderError(f"Erro na API ({e.code}): {err_body}")
+            if e.code in RETRYABLE_HTTP_CODES and attempt == 0:
+                time.sleep(1.3)
+                continue
+            raise last_err from e
+        except (TimeoutError, socket.timeout, urllib.error.URLError) as e:
+            last_err = LLMProviderError(f"Tempo limite ou falha de conexão com o provedor: {e}")
+            if attempt == 0:
+                time.sleep(1.2)
+                continue
+            raise last_err from e
+    raise last_err or LLMProviderError("Falha ao comunicar com o provedor.")
 
 
 def _call_ollama(

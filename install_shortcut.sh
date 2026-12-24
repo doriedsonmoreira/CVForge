@@ -30,7 +30,7 @@ cat > "$DESKTOP_FILE" <<EOF
 Version=1.0
 Type=Application
 Name=CVForge AI Agent
-Comment=Agente de IA para criação e adaptação de currículos ATS (STAR + XYZ + Tech Stack)
+Comment=Agente de IA para criação e adaptação de currículos ATS (XYZ + Tech Stack)
 Exec="$PROJECT_DIR/run_cvforge.sh"
 Path=$PROJECT_DIR
 Icon=$ICON_PATH

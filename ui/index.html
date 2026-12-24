@@ -88,7 +88,7 @@
             </span>
             <div class="card-copy">
               <strong>Entrevista guiada do zero</strong>
-              <small>Passo a passo para construir cada seção com STAR e XYZ.</small>
+              <small>Passo a passo para construir cada seção com a fórmula XYZ do Google.</small>
             </div>
           </button>
         </div>
@@ -98,7 +98,7 @@
       <div class="mode-panel hidden" id="panel-add_item">
         <div class="panel-header">
           <h2 class="panel-title">Adicionar Novo Projeto ou Experiência</h2>
-          <p>Conte com suas palavras o que construiu. O agente fará perguntas cirúrgicas para destrinchar em bullets STAR/XYZ e Tech Stack.</p>
+          <p>Conte com suas palavras o que construiu. O agente fará perguntas cirúrgicas para destrinchar em bullets XYZ e Tech Stack.</p>
         </div>
         <div class="starter-cards">
           <button type="button" class="starter-card" onclick="prefillChat('Acabei de finalizar um novo projeto e quero adicionar ao meu Currículo Mestre. O projeto consiste em: ')">
@@ -488,13 +488,14 @@
       </div>
       <div class="modal-body">
         <p class="modal-note">
-          <strong>Arquitetura Local:</strong> A memória evolutiva e as regras STAR/XYZ são do <strong>CVForge</strong>. Conecte sua chave de API para alimentar o modelo. Sua chave fica salva apenas localmente em <code>data/config.json</code>.
+          <strong>Arquitetura Local:</strong> A memória evolutiva e as regras XYZ são do <strong>CVForge</strong>. Conecte sua chave de API para alimentar o modelo. Sua chave fica salva apenas localmente em <code>data/config.json</code>.
         </p>
 
         <div class="form-group">
           <label for="cfgProvider">Provedor de IA</label>
           <select id="cfgProvider" onchange="onProviderChange()">
-            <option value="gemini">Google Gemini API (Recomendado : Suporta PDF e Visão nativos)</option>
+            <option value="antigravity">Google Antigravity Local (agy CLI : Usa os modelos da sua conta Antigravity)</option>
+            <option value="gemini">Google Gemini API (Suporta PDF, Visão e Fallback Anti-503 automático)</option>
             <option value="anthropic">Anthropic (Claude : Sonnet / Haiku / Opus + Suporte a PDF)</option>
             <option value="openai">OpenAI API (ChatGPT : GPT-4.1 / GPT-4o / o3)</option>
             <option value="groq">Groq Cloud (Ultra-Rápido : Llama 3.3 / DeepSeek / Mixtral)</option>

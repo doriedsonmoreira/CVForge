@@ -181,6 +181,29 @@ class CVForgeHandler(BaseHTTPRequestHandler):
                 self._send_json(get_app_state())
                 return
 
+            if self.path == "/api/guidelines/update":
+                body = self._read_json_body()
+                idx = body.get("index")
+                rule = str(body.get("rule") or "").strip()
+                g = get_guidelines()
+                rules = g.setdefault("core_rules", [])
+                if isinstance(idx, int) and 0 <= idx < len(rules) and rule:
+                    rules[idx] = rule
+                    save_guidelines(g)
+                self._send_json(get_app_state())
+                return
+
+            if self.path == "/api/guidelines/delete":
+                body = self._read_json_body()
+                idx = body.get("index")
+                g = get_guidelines()
+                rules = g.setdefault("core_rules", [])
+                if isinstance(idx, int) and 0 <= idx < len(rules):
+                    rules.pop(idx)
+                    save_guidelines(g)
+                self._send_json(get_app_state())
+                return
+
             if self.path == "/api/chat/reset":
                 body = self._read_json_body()
                 scope = body.get("scope", "all")
@@ -239,6 +262,39 @@ class CVForgeHandler(BaseHTTPRequestHandler):
                 self.wfile.write(pdf_bytes)
                 return
 
+            if self.path == "/api/export/save-as":
+                from agent.schemas import get_config
+                body = self._read_json_body()
+                cv_obj = normalize_cv_dict(body.get("cv") or {})
+                lang = body.get("lang", "pt-BR")
+                single_page = bool(body.get("single_page", False))
+                suggested_name = str(body.get("suggested_name") or "Curriculo.pdf").strip()
+                if not suggested_name.lower().endswith(".pdf"):
+                    suggested_name += ".pdf"
+
+                cfg = get_config()
+                initial_dir = str(cfg.get("last_export_dir") or Path.home())
+                if not Path(initial_dir).is_dir():
+                    initial_dir = str(Path.home())
+
+                dialog_status, chosen_path = open_native_save_dialog(suggested_name, initial_dir)
+                if dialog_status == "cancelled":
+                    self._send_json({"cancelled": True})
+                    return
+                if dialog_status == "unavailable" or not chosen_path:
+                    self._send_json({"fallback_browser": True})
+                    return
+
+                out_path = Path(chosen_path)
+                if out_path.suffix.lower() != ".pdf":
+                    out_path = out_path.with_suffix(".pdf")
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                pdf_bytes = generate_pdf_bytes(cv_obj, lang=lang, single_page=single_page)
+                out_path.write_bytes(pdf_bytes)
+                save_config({"last_export_dir": str(out_path.parent)})
+                self._send_json({"saved": True, "path": str(out_path), "filename": out_path.name})
+                return
+
             if self.path == "/api/export/html":
                 body = self._read_json_body()
                 cv_obj = normalize_cv_dict(body.get("cv") or {})
@@ -272,6 +328,98 @@ class CVForgeHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(content)))
         self.end_headers()
         self.wfile.write(content)
+
+
+def open_native_save_dialog(suggested_name: str, initial_dir: str) -> tuple[str, str]:
+    """
+    Abre a janela nativa 'Salvar como...' do Sistema Operacional (Linux KDE/GNOME,
+    Windows Explorer ou macOS Finder). Retorna ('ok', caminho), ('cancelled', '')
+    ou ('unavailable', '').
+    """
+    default_full = str(Path(initial_dir) / suggested_name)
+    sys_name = platform.system().lower()
+
+    if sys_name == "linux":
+        desktop_env = (os.environ.get("XDG_CURRENT_DESKTOP") or "").lower()
+        kdialog_bin = shutil.which("kdialog")
+        zenity_bin = shutil.which("zenity")
+
+        # Prioriza kdialog no KDE Plasma, senão zenity (GTK), ou qualquer um disponível
+        tools_order = (
+            [("kdialog", kdialog_bin), ("zenity", zenity_bin)]
+            if "kde" in desktop_env
+            else [("zenity", zenity_bin), ("kdialog", kdialog_bin)]
+        )
+        for kind, exe in tools_order:
+            if not exe:
+                continue
+            try:
+                if kind == "kdialog":
+                    res = subprocess.run(
+                        [exe, "--title", "Salvar currículo em PDF", "--getsavefilename", default_full, "application/pdf"],
+                        capture_output=True,
+                        text=True,
+                        timeout=300,
+                    )
+                else:
+                    res = subprocess.run(
+                        [
+                            exe,
+                            "--file-selection",
+                            "--save",
+                            "--confirm-overwrite",
+                            "--title=Salvar currículo em PDF",
+                            f"--filename={default_full}",
+                            "--file-filter=Arquivos PDF (*.pdf) | *.pdf",
+                        ],
+                        capture_output=True,
+                        text=True,
+                        timeout=300,
+                    )
+                if res.returncode == 0 and res.stdout.strip():
+                    return ("ok", res.stdout.strip().splitlines()[-1].strip())
+                return ("cancelled", "")
+            except Exception:
+                continue
+        return ("unavailable", "")
+
+    if sys_name == "windows":
+        ps_script = (
+            "Add-Type -AssemblyName System.Windows.Forms; "
+            "$dlg = New-Object System.Windows.Forms.SaveFileDialog; "
+            "$dlg.Title = 'Salvar currículo em PDF'; "
+            "$dlg.Filter = 'Documento PDF (*.pdf)|*.pdf'; "
+            f"$dlg.InitialDirectory = {json.dumps(initial_dir)}; "
+            f"$dlg.FileName = {json.dumps(suggested_name)}; "
+            "if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $dlg.FileName }"
+        )
+        try:
+            res = subprocess.run(
+                ["powershell", "-NoProfile", "-STA", "-Command", ps_script],
+                capture_output=True,
+                text=True,
+                timeout=300,
+            )
+            if res.returncode == 0 and res.stdout.strip():
+                return ("ok", res.stdout.strip().splitlines()[-1].strip())
+            return ("cancelled", "")
+        except Exception:
+            return ("unavailable", "")
+
+    if sys_name == "darwin":
+        osa = (
+            f'POSIX path of (choose file name with prompt "Salvar currículo em PDF:" '
+            f'default name {json.dumps(suggested_name)} default location POSIX file {json.dumps(initial_dir)})'
+        )
+        try:
+            res = subprocess.run(["osascript", "-e", osa], capture_output=True, text=True, timeout=300)
+            if res.returncode == 0 and res.stdout.strip():
+                return ("ok", res.stdout.strip())
+            return ("cancelled", "")
+        except Exception:
+            return ("unavailable", "")
+
+    return ("unavailable", "")
 
 
 def is_port_in_use(port: int) -> bool:

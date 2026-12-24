@@ -255,6 +255,8 @@ def run_agent_turn(
     agent_thought = str(llm_result.get("agent_thought") or "").strip()
 
     memory_actions: List[str] = []
+    if llm_result.get("_fallback_model"):
+        memory_actions.append(f"Anti-503 ativo: respondido via {llm_result['_fallback_model']}")
 
     # 1. Verifica se o Agente atualizou o Master Profile (Inclusive Retroalimentação em vagas!)
     updated_master = llm_result.get("updated_master_profile")
