@@ -1,10 +1,10 @@
-# ⚡ CVForge — AI Agent Studio para Currículos ATS
+# CVForge - AI Agent Studio para Currículos ATS
 
 Ferramenta e Agente de IA local multi-plataforma (**Linux, Windows e macOS**) com arquitetura **BYOK — Bring Your Own Key** para construção de um **Currículo Mestre** forte e adaptação inteligente para vagas específicas seguindo a **fórmula XYZ do Google + Tech Stack vinculada por experiência**.
 
 ---
 
-## 🧠 Como este Agente de IA funciona por dentro (Guia Didático)
+## Como este Agente de IA funciona por dentro (Guia Didático)
 
 Este projeto demonstra os pilares reais da engenharia de Agentes de IA modernos usando **100% Biblioteca Padrão Python** no núcleo (com suporte opcional a transcrição de voz 100% offline via `faster-whisper`):
 
@@ -27,7 +27,7 @@ Este projeto demonstra os pilares reais da engenharia de Agentes de IA modernos 
 
 ---
 
-## 🚀 Como Executar em Qualquer Sistema Operacional
+## Como Executar em Qualquer Sistema Operacional
 
 Pré-requisito: **Python 3.9+** instalado.
 
@@ -37,13 +37,13 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 ```
 
-### 🐧 Linux & 🍎 macOS
+### Linux & macOS
 ```bash
 ./run_cvforge.sh
 ```
 *(No Linux, para instalar o ícone no menu do sistema e fixar na barra de tarefas, rode `./install_shortcut.sh`)*
 
-### 🪟 Windows
+### Windows
 Basta dar dois cliques em **`run_cvforge.bat`** ou rodar no terminal:
 ```cmd
 python app.py
@@ -51,6 +51,6 @@ python app.py
 
 ---
 
-## 🔒 Segurança & Privacidade
+## Segurança & Privacidade
 - O servidor local roda estritamente em `127.0.0.1` (inacessível pela rede externa).
 - Sua chave de API, histórico de conversas e seus currículos ficam salvos exclusivamente na pasta local `data/` (com permissão restrita `0600` em sistemas UNIX) e estão protegidos no [.gitignore](.gitignore) para nunca vazarem em commits do GitHub.
